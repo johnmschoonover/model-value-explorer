@@ -1,0 +1,7 @@
+# Data pipeline is Python standard library only — no installs needed.
+#
+#   scripts/refresh.py   stdlib: urllib, json, re, concurrent.futures, argparse, datetime
+#   tests/               stdlib: unittest  (run: python3 -m unittest discover -s tests -v)
+#
+# Optional, only if you prefer running the tests under pytest:
+# pytest>=8

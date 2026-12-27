@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node / Vite (app/ is owned by MVE-02)
+node_modules/
+app/dist/
+*.tsbuildinfo
+
+# Local secrets — never commit credentials of any kind
+.env
+.env.*
+*.pem
+*.key
+auth_store.json
+
+# OS / editor
+.DS_Store
+*.swp
+
+# Scratch output from manual runs
+*.log
+*.tmp
+data/.tmp/
