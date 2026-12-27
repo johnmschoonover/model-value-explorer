@@ -1,3 +1,5 @@
+import { turnCost } from './calc';
+import { formatMoney, formatTurns } from './format';
 import { shortName } from './names';
 import type { BudgetInputs, JobSlot, ModelRecord, ProviderPrice, Route } from './types';
 import { PROVIDER_ACCESS, PROVIDER_LABELS } from './types';
@@ -193,5 +195,266 @@ export function toOpenCode(input: ExportInput, models: ModelRecord[]): ExportRes
     text: `${JSON.stringify(config, null, 2)}\n`,
     keys: collectKeys(jobs, input.endpoint),
     notes,
+  };
+}
+
+function yamlLine(indent: number, key: string, value: string): string {
+  return `${' '.repeat(indent)}${key}: ${JSON.stringify(value)}`;
+}
+
+function hermesProviderId(route: Route): string {
+  return route === 'custom' ? OWN_ENDPOINT_ID : PROVIDER_ACCESS[route].hermesId;
+}
+
+function hermesJobLines(
+  job: FilledJob | null,
+  kind: 'main' | 'fast' | 'fallback',
+  endpoint: ExportInput['endpoint'],
+): { provider: string; model: string } {
+  if (!job) return { provider: blank('provider'), model: blank(`${kind} model`) };
+  return {
+    provider: hermesProviderId(job.slot.route),
+    model: jobModelKey(job, endpoint),
+  };
+}
+
+export function toHermes(input: ExportInput, models: ModelRecord[]): ExportResult {
+  const main = resolveJob(input.main, models);
+  const fast = resolveJob(input.fast, models);
+  const fallback = resolveJob(input.fallback, models);
+  const extras = input.extra
+    .map((slot) => resolveJob(slot, models))
+    .filter((job): job is FilledJob => job !== null);
+  const jobs = [main, fast, fallback, ...extras].filter((job): job is FilledJob => job !== null);
+
+  const lines: string[] = [];
+  const usesOwnEndpoint = jobs.some((job) => job.slot.route === 'custom');
+  if (usesOwnEndpoint) {
+    const baseUrl = clean(input.endpoint.baseUrl) || blank('base URL');
+    const keyEnv = clean(input.endpoint.keyEnv) || blank('key variable');
+    lines.push('providers:');
+    lines.push(`  ${OWN_ENDPOINT_ID}:`);
+    lines.push(yamlLine(4, 'base_url', baseUrl));
+    lines.push(yamlLine(4, 'key_env', keyEnv));
+    lines.push('');
+  }
+
+  const mainJob = hermesJobLines(main, 'main', input.endpoint);
+  lines.push('model:');
+  lines.push(yamlLine(2, 'provider', mainJob.provider));
+  lines.push(yamlLine(2, 'default', mainJob.model));
+  lines.push('');
+
+  const fastJob = hermesJobLines(fast, 'fast', input.endpoint);
+  lines.push('delegation:');
+  lines.push(yamlLine(2, 'provider', fastJob.provider));
+  lines.push(yamlLine(2, 'model', fastJob.model));
+  lines.push('');
+
+  const fallbackJob = hermesJobLines(fallback, 'fallback', input.endpoint);
+  lines.push('fallback_providers:');
+  lines.push(`  - provider: ${JSON.stringify(fallbackJob.provider)}`);
+  lines.push(yamlLine(4, 'model', fallbackJob.model));
+
+  const notes: string[] = [
+    'Merge these settings into your existing ~/.hermes/config.yaml rather than replacing the file.',
+    'Fast runs delegated subagents, so its settings live under delegation.',
+  ];
+  if (jobs.some((job) => job.slot.route !== 'custom' && PROVIDER_ACCESS[job.slot.route].hermesLogin)) {
+    notes.push('Nous Portal signs in instead of using an API key: run `hermes auth add nous`.');
+  }
+  if (extras.length > 0) {
+    notes.push('Hermes has no config list for extra models; add any extra models yourself.');
+  }
+
+  const keys = collectKeys(jobs, input.endpoint).filter((keyEnv) => {
+    const job = jobs.find((candidate) => jobKeyEnv(candidate, input.endpoint) === keyEnv);
+    if (!job) return true;
+    return job.slot.route === 'custom' || !PROVIDER_ACCESS[job.slot.route].hermesLogin;
+  });
+
+  return {
+    fileName: '~/.hermes/config.yaml',
+    text: `${lines.join('\n')}\n`,
+    keys,
+    notes,
+  };
+}
+
+function litellmModel(job: FilledJob, endpoint: ExportInput['endpoint']): string {
+  if (job.slot.route === 'custom') {
+    return `openai/${endpointModelName(job.model.id, endpoint.modelNames)}`;
+  }
+  const access = PROVIDER_ACCESS[job.slot.route];
+  return `${access.litellmPrefix}${access.modelId(job.model.id)}`;
+}
+
+function litellmApiBase(job: FilledJob, endpoint: ExportInput['endpoint']): string | null {
+  if (job.slot.route === 'custom') return clean(endpoint.baseUrl) || blank('base URL');
+  const access = PROVIDER_ACCESS[job.slot.route];
+  return access.litellmApiBase ? access.baseUrl : null;
+}
+
+function litellmEntry(
+  modelName: string,
+  job: FilledJob | null,
+  kind: 'main' | 'fast' | 'fallback',
+  endpoint: ExportInput['endpoint'],
+): string[] {
+  const lines = [`  - model_name: ${JSON.stringify(modelName)}`, '    litellm_params:'];
+  if (!job) {
+    lines.push(yamlLine(6, 'model', blank(`${kind} model`)));
+    lines.push(yamlLine(6, 'api_key', `os.environ/${blank('key variable')}`));
+    return lines;
+  }
+  lines.push(yamlLine(6, 'model', litellmModel(job, endpoint)));
+  const apiBase = litellmApiBase(job, endpoint);
+  if (apiBase !== null) lines.push(yamlLine(6, 'api_base', apiBase));
+  const keyEnv = jobKeyEnv(job, endpoint) ?? blank('key variable');
+  lines.push(yamlLine(6, 'api_key', `os.environ/${keyEnv}`));
+  return lines;
+}
+
+function extraEntryName(job: FilledJob, endpoint: ExportInput['endpoint']): string {
+  if (job.slot.route === 'custom') return endpointModelName(job.model.id, endpoint.modelNames);
+  const id = job.model.id;
+  return id.slice(id.lastIndexOf('/') + 1);
+}
+
+export function toLiteLLM(input: ExportInput, models: ModelRecord[]): ExportResult {
+  const main = resolveJob(input.main, models);
+  const fast = resolveJob(input.fast, models);
+  const fallback = resolveJob(input.fallback, models);
+  const extras = input.extra
+    .map((slot) => resolveJob(slot, models))
+    .filter((job): job is FilledJob => job !== null);
+  const jobs = [main, fast, fallback, ...extras].filter((job): job is FilledJob => job !== null);
+
+  const lines: string[] = ['model_list:'];
+  lines.push(...litellmEntry('main', main, 'main', input.endpoint));
+  lines.push(...litellmEntry('fast', fast, 'fast', input.endpoint));
+  lines.push(...litellmEntry('fallback', fallback, 'fallback', input.endpoint));
+  for (const job of extras) {
+    lines.push(...litellmEntry(extraEntryName(job, input.endpoint), job, 'fallback', input.endpoint));
+  }
+  lines.push('');
+  lines.push('litellm_settings:');
+  lines.push(`  fallbacks: ${JSON.stringify([{ main: ['fallback'] }])}`);
+
+  return {
+    fileName: 'config.yaml',
+    text: `${lines.join('\n')}\n`,
+    keys: collectKeys(jobs, input.endpoint),
+    notes: [],
+  };
+}
+
+function promptModelLine(
+  label: 'Main' | 'Fast' | 'Fallback',
+  job: FilledJob | null,
+  kind: 'main' | 'fast' | 'fallback',
+  use: string,
+  input: ExportInput,
+): string {
+  if (!job) return `- ${label}: ${blank(`${kind} model`)}. ${use}`;
+  const ref = job.slot.route === 'custom'
+    ? endpointModelName(job.model.id, input.endpoint.modelNames)
+    : job.model.id;
+  if (job.slot.route === 'custom') {
+    return `- ${label}: ${ref} through your own endpoint. ${use}`;
+  }
+  const price = turnCost(job.price, input.inputs);
+  const cost = price === null ? '' : ` (${formatMoney(price)} a turn)`;
+  return `- ${label}: ${ref} through ${PROVIDER_LABELS[job.slot.route]}${cost}. ${use}`;
+}
+
+function promptConnectLine(route: Route, endpoint: ExportInput['endpoint']): string {
+  if (route === 'custom') {
+    const baseUrl = clean(endpoint.baseUrl) || blank('base URL');
+    const keyEnv = clean(endpoint.keyEnv) || blank('key variable');
+    return `- My endpoint: base URL ${baseUrl}, key in ${keyEnv}`;
+  }
+  const access = PROVIDER_ACCESS[route];
+  const line = `- ${PROVIDER_LABELS[route]}: base URL ${access.baseUrl}, key in ${access.keyEnv}`;
+  return route === 'google' ? `${line}. Drop "google/" from the model id` : line;
+}
+
+export function toPrompt(input: ExportInput, models: ModelRecord[]): ExportResult {
+  const main = resolveJob(input.main, models);
+  const fast = resolveJob(input.fast, models);
+  const fallback = resolveJob(input.fallback, models);
+  const extras = input.extra
+    .map((slot) => resolveJob(slot, models))
+    .filter((job): job is FilledJob => job !== null);
+  const jobs = [main, fast, fallback, ...extras].filter((job): job is FilledJob => job !== null);
+
+  const app = clean(input.app) || blank('your app');
+  const language = clean(input.language) || blank('language or framework');
+
+  const lines: string[] = [];
+  lines.push(`Add LLM support to ${app}, written in ${language}.`);
+  lines.push('');
+  lines.push('Use these models:');
+  lines.push(
+    promptModelLine('Main', main, 'main', 'Use it for the hard work.', input),
+  );
+  lines.push(
+    promptModelLine(
+      'Fast',
+      fast,
+      'fast',
+      'Use it for short, simple jobs such as titles and summaries.',
+      input,
+    ),
+  );
+  lines.push(
+    promptModelLine(
+      'Fallback',
+      fallback,
+      'fallback',
+      'Use it when the main model is rate limited or fails.',
+      input,
+    ),
+  );
+  if (extras.length > 0) {
+    const names = extras.map((job) => {
+      const ref = job.slot.route === 'custom'
+        ? endpointModelName(job.model.id, input.endpoint.modelNames)
+        : job.model.id;
+      const label = job.slot.route === 'custom' ? 'your own endpoint' : PROVIDER_LABELS[job.slot.route];
+      return `${ref} through ${label}`;
+    });
+    lines.push(`- Also available: ${names.join('; ')}`);
+  }
+  lines.push('');
+  lines.push('How to connect:');
+  const routes: Route[] = [];
+  for (const job of jobs) {
+    if (!routes.includes(job.slot.route)) routes.push(job.slot.route);
+  }
+  if (routes.length === 0) {
+    lines.push(`- ${blank('provider')}`);
+  } else {
+    for (const route of routes) lines.push(promptConnectLine(route, input.endpoint));
+  }
+  lines.push('');
+  lines.push('Requirements:');
+  lines.push('- Read API keys from environment variables. Never write a key into the code or commit one.');
+  lines.push('- Keep model ids in one config file so they are easy to change.');
+  lines.push(
+    `- Assume about ${formatTurns(input.inputs.inputTokens)} input and ${formatTurns(input.inputs.outputTokens)} output tokens a turn, and ${formatTurns(input.inputs.turns)} turns, with a total budget of ${formatMoney(input.inputs.budget)}.`,
+  );
+  lines.push('- Log tokens and cost for every call, and warn when spending passes 80% of the budget.');
+  lines.push('- Follow the patterns already used in this codebase, and add a test that mocks the API.');
+  lines.push('');
+  lines.push(
+    "Check each provider's current documentation before you write the client. Show me your plan before changing files.",
+  );
+
+  return {
+    fileName: 'Prompt for your coding agent',
+    text: `${lines.join('\n')}\n`,
+    keys: collectKeys(jobs, input.endpoint),
+    notes: [],
   };
 }
