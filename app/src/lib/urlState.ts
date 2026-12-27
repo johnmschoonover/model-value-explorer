@@ -1,4 +1,5 @@
 import type { BudgetInputs, ChartMode, ProviderMode } from './types';
+import { PROVIDERS } from './types';
 
 export type SortKey =
   | 'name'
@@ -43,7 +44,7 @@ export const DEFAULT_STATE: AppState = {
   pinned: [],
 };
 
-const PROVIDER_MODES: ProviderMode[] = ['nous', 'openrouter', 'both'];
+const PROVIDER_MODES: ProviderMode[] = [...PROVIDERS, 'all'];
 const CHART_MODES: ChartMode[] = ['overlay', 'panels'];
 const SORT_KEYS: SortKey[] = [
   'name',

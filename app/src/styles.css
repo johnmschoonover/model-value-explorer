@@ -11,8 +11,12 @@
   --grid: #e3e6ec;
   --accent: #3b5bdb;
   --accent-soft: #edf2ff;
+  /* One colour token per pricing provider, named for its key in lib/types.ts (PROVIDERS).
+     The scatter resolves fill/stroke/background from var(--<key>), so a new provider needs a
+     token here (light + dark) and its registry entry in lib/types.ts — no other CSS. */
   --nous: #3b5bdb;
   --openrouter: #0f8a5f;
+  --google: #d14836;
   --pinned: #b7791f;
   --focus: #1a56db;
   --shadow: 0 1px 3px rgb(16 24 40 / 8%);
@@ -31,6 +35,7 @@
     --accent-soft: #232c44;
     --nous: #8da2fb;
     --openrouter: #4ade9f;
+    --google: #f0836f;
     --pinned: #e3b341;
     --focus: #a5b8fc;
     --shadow: 0 1px 3px rgb(0 0 0 / 40%);
@@ -368,14 +373,9 @@ body {
 
 .panels {
   display: grid;
-  grid-template-columns: 1fr;
+  /* one column per provider at wide viewports, wrapping gracefully as the list grows */
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 16px;
-}
-
-@media (min-width: 900px) {
-  .panels {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 
 .grid {
@@ -401,14 +401,7 @@ body {
   cursor: pointer;
   stroke: var(--surface);
   stroke-width: 1;
-}
-
-.dot-nous {
-  fill: var(--nous);
-}
-
-.dot-openrouter {
-  fill: var(--openrouter);
+  fill: var(--pc, var(--accent));
 }
 
 .dot-pinned {
@@ -418,17 +411,10 @@ body {
 
 .pareto {
   fill: none;
+  stroke: var(--pc, var(--muted));
   stroke-width: 1.5;
   opacity: 0.75;
   stroke-dasharray: 5 4;
-}
-
-.pareto[data-pareto='nous'] {
-  stroke: var(--nous);
-}
-
-.pareto[data-pareto='openrouter'] {
-  stroke: var(--openrouter);
 }
 
 .legend {
@@ -451,14 +437,7 @@ body {
   height: 12px;
   border-radius: 50%;
   display: inline-block;
-}
-
-.swatch-nous {
-  background: var(--nous);
-}
-
-.swatch-openrouter {
-  background: var(--openrouter);
+  background: var(--pc, var(--muted));
 }
 
 .swatch-line {

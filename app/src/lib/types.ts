@@ -1,4 +1,4 @@
-export type ProviderKey = 'nous' | 'openrouter';
+export type ProviderKey = 'nous' | 'openrouter' | 'google';
 
 /** One provider's pricing row, $ per 1M tokens. Fields may be null (not offered). */
 export interface ProviderPrice {
@@ -27,7 +27,7 @@ export interface SourceMeta {
   with_numeric_index?: number;
 }
 
-export type SourceKey = 'aa_index' | 'nous_pricing' | 'openrouter_pricing';
+export type SourceKey = 'aa_index' | 'nous_pricing' | 'openrouter_pricing' | 'google_pricing';
 
 /** Shape of data/manifest.json. */
 export interface Manifest {
@@ -37,7 +37,7 @@ export interface Manifest {
   sources: Record<SourceKey, SourceMeta>;
 }
 
-export type ProviderMode = ProviderKey | 'both';
+export type ProviderMode = ProviderKey | 'all';
 export type ChartMode = 'overlay' | 'panels';
 
 /** The four budget-calculator knobs. */
@@ -52,9 +52,18 @@ export interface BudgetInputs {
   outputTokens: number;
 }
 
+// The provider registry. Adding a provider (mirroring scripts/refresh.py's SourceSpec):
+// add the key to ProviderKey/SourceKey, one entry each here, and one colour token
+// (--<key>) plus its .dot-*/.swatch-* rules in styles.css. Everything else derives.
 export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   nous: 'Nous Portal',
   openrouter: 'OpenRouter',
+  google: 'Google AI Studio',
 };
 
-export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter'];
+export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter', 'google'];
+
+/** 'all' or the single selected provider — the providers a ProviderMode displays. */
+export function providersInMode(mode: ProviderMode): ProviderKey[] {
+  return mode === 'all' ? PROVIDERS : [mode];
+}

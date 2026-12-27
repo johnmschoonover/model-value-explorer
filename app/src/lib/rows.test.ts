@@ -57,8 +57,8 @@ describe('buildRows', () => {
     expect(rows[0].pointsPerDollar).toBeNull();
   });
 
-  it('both mode: one row per (model, provider) with a price', () => {
-    const rows = buildRows([alpha, beta], 'both', inputs);
+  it('all mode: one row per (model, provider) with a price', () => {
+    const rows = buildRows([alpha, beta], 'all', inputs);
     // alpha has both providers → 2 rows; beta only nous → 1 row
     expect(rows).toHaveLength(3);
     expect(rows.map((r) => `${r.model.id}:${r.provider}`)).toEqual([
@@ -70,12 +70,12 @@ describe('buildRows', () => {
 
   it('skips models without an aa_index', () => {
     const unscored = model({ id: 'x/unscored', aa_index: null });
-    expect(buildRows([unscored], 'both', inputs)).toHaveLength(0);
+    expect(buildRows([unscored], 'all', inputs)).toHaveLength(0);
   });
 });
 
 describe('filterRows — capability floor', () => {
-  const rows = buildRows([alpha, beta], 'both', inputs);
+  const rows = buildRows([alpha, beta], 'all', inputs);
 
   it('floor 0 keeps everything', () => {
     expect(filterRows(rows, { search: '', floor: 0 })).toHaveLength(3);
@@ -101,7 +101,7 @@ describe('filterRows — capability floor', () => {
 });
 
 describe('sortRows', () => {
-  const rows = buildRows([alpha, beta], 'both', inputs);
+  const rows = buildRows([alpha, beta], 'all', inputs);
 
   it('sorts numeric columns descending and ascending', () => {
     const desc = sortRows(rows, 'aaIndex', 'desc');

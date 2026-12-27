@@ -16,10 +16,10 @@ describe('parseState', () => {
 
   it('parses a full query', () => {
     const state = parseState(
-      '?prov=both&chart=panels&pareto=0&budget=100&in=50000&cache=50&out=5000&floor=40&q=gpt&sort=turnCost&dir=asc&pin=a/b,c/d',
+      '?prov=all&chart=panels&pareto=0&budget=100&in=50000&cache=50&out=5000&floor=40&q=gpt&sort=turnCost&dir=asc&pin=a/b,c/d',
     );
     expect(state).toEqual({
-      providerMode: 'both',
+      providerMode: 'all',
       chartMode: 'panels',
       showPareto: false,
       budget: 100,
@@ -58,7 +58,7 @@ describe('URL state round-trip', () => {
     DEFAULT_STATE,
     {
       ...DEFAULT_STATE,
-      providerMode: 'both',
+      providerMode: 'all',
       chartMode: 'panels',
       showPareto: false,
       budget: 12.5,
@@ -90,9 +90,9 @@ describe('URL state round-trip', () => {
 describe('replaceUrl', () => {
   it('writes the query string into the location without navigating', () => {
     window.history.replaceState(null, '', '/');
-    replaceUrl({ ...DEFAULT_STATE, providerMode: 'both', pinned: ['x/y'] });
+    replaceUrl({ ...DEFAULT_STATE, providerMode: 'all', pinned: ['x/y'] });
     const params = new URLSearchParams(window.location.search);
-    expect(params.get('prov')).toBe('both');
+    expect(params.get('prov')).toBe('all');
     expect(params.get('pin')).toBe('x/y');
     expect(window.location.pathname).toBe('/');
   });

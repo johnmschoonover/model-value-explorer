@@ -1,7 +1,15 @@
-import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { paretoFrontier, type FrontierPoint } from '../lib/pareto';
 import { formatIndex, formatMoney, formatTurns } from '../lib/format';
 import { PROVIDER_LABELS, type ProviderKey } from '../lib/types';
+
+/**
+ * A provider's palette token is named for its key (--nous, --google, …). Setting --pc on a
+ * container lets dots/pareto/swatches share one colour rule; a new provider needs a token in
+ * styles.css and nothing here.
+ */
+const providerColor = (p: ProviderKey): CSSProperties =>
+  ({ '--pc': `var(--${p})` }) as CSSProperties;
 
 export interface ScatterSeries {
   provider: ProviderKey;
@@ -153,7 +161,7 @@ export function ScatterChart({ series, showPareto, pinnedIds, onPin, title }: Pr
           {series.map((s) => {
             const frontier = showPareto ? paretoFrontier(s.points) : [];
             return (
-              <g key={s.provider} data-series={s.provider}>
+              <g key={s.provider} data-series={s.provider} style={providerColor(s.provider)}>
                 {showPareto && frontier.length >= 2 && (
                   <polyline
                     className="pareto"
@@ -174,8 +182,9 @@ export function ScatterChart({ series, showPareto, pinnedIds, onPin, title }: Pr
                       cx={xScale(p.turnCost, domain)}
                       cy={yScale(p.aaIndex)}
                       r={pinned ? 6 : 4}
-                      className={`dot dot-${s.provider}${pinned ? ' dot-pinned' : ''}`}
+                      className={`dot${pinned ? ' dot-pinned' : ''}`}
                       data-point-id={p.id}
+                      data-provider={s.provider}
                       onMouseEnter={(e) => showTip(e, p, s.provider, s.turnsByPoint.get(p.id) ?? null)}
                       onMouseMove={(e) => showTip(e, p, s.provider, s.turnsByPoint.get(p.id) ?? null)}
                       onMouseLeave={() => setTooltip(null)}
@@ -207,7 +216,7 @@ export function ScatterChart({ series, showPareto, pinnedIds, onPin, title }: Pr
       <div className="legend">
         {series.map((s) => (
           <span key={s.provider} className="legend-item">
-            <span className={`swatch swatch-${s.provider}`} />
+            <span className="swatch" style={providerColor(s.provider)} />
             {PROVIDER_LABELS[s.provider]}
           </span>
         ))}

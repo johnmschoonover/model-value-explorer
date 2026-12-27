@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
 import { models } from './lib/data';
+import { PROVIDERS } from './lib/types';
 
 const scoredCount = models.filter((m) => m.aa_index !== null).length;
 
@@ -60,18 +61,18 @@ describe('App smoke', () => {
     expect(afterNum).toBeGreaterThan(beforeNum);
   });
 
-  it('toggling Both changes the chart series count to 2', async () => {
+  it('toggling All changes the chart series count to the full provider list', async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(document.querySelectorAll('[data-series]').length).toBe(1);
 
-    await user.click(screen.getByRole('radio', { name: 'Both (overlay)' }));
+    await user.click(screen.getByRole('radio', { name: 'All (overlay)' }));
 
     const series = Array.from(document.querySelectorAll('[data-series]')).map((g) =>
       g.getAttribute('data-series'),
     );
-    expect(series).toEqual(['nous', 'openrouter']);
-    // Both mode adds the provider column and one row per (model, provider)
+    expect(series).toEqual(PROVIDERS);
+    // All mode adds the provider column and one row per (model, provider)
     expect(screen.getByRole('columnheader', { name: /Provider/i })).toBeTruthy();
     expect(rows().length).toBeGreaterThan(scoredCount);
   });
@@ -96,21 +97,22 @@ describe('App smoke', () => {
     expect(document.querySelector(`[data-compare-id="${rowId}"]`)).toBeTruthy();
     const restored = rows().find((r) => r.dataset.rowId === rowId);
     expect(restored?.dataset.pinned).toBe('true');
-    // …and the pinned model shows up in the comparison strip with both providers
+    // …and the pinned model shows up in the comparison strip with every provider
     const card = document.querySelector(`[data-compare-id="${rowId}"]`)!;
     expect(card.textContent).toContain('Nous Portal');
     expect(card.textContent).toContain('OpenRouter');
+    expect(card.textContent).toContain('Google AI Studio');
   });
 
   it('restores a shared link: budget, provider, floor and pins from the query', () => {
     window.history.replaceState(
       null,
       '',
-      `/?prov=both&budget=100&floor=60&pin=${encodeURIComponent('acme/none')}`,
+      `/?prov=all&budget=100&floor=60&pin=${encodeURIComponent('acme/none')}`,
     );
     render(<App />);
     expect((screen.getByLabelText('Budget (exact value)') as HTMLInputElement).value).toBe('100');
-    expect((screen.getByRole('radio', { name: 'Both (overlay)' }) as HTMLInputElement).checked).toBe(
+    expect((screen.getByRole('radio', { name: 'All (overlay)' }) as HTMLInputElement).checked).toBe(
       true,
     );
     expect((screen.getByRole('slider', { name: /capability floor/i }) as HTMLInputElement).value).toBe(

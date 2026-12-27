@@ -58,7 +58,7 @@ export function ModelTable(props: Props) {
     onTogglePin,
     totalScored,
   } = props;
-  const showProvider = providerMode === 'both';
+  const showProvider = providerMode === 'all';
 
   return (
     <section className="table-section" aria-label="Model table">

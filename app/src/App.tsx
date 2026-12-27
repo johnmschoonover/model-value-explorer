@@ -8,7 +8,7 @@ import { manifest, models } from './lib/data';
 import { displayName } from './lib/names';
 import type { FrontierPoint } from './lib/pareto';
 import { pipelineRows } from './lib/rows';
-import { PROVIDERS, PROVIDER_LABELS, type BudgetInputs, type ProviderKey } from './lib/types';
+import { PROVIDERS, PROVIDER_LABELS, providersInMode, type BudgetInputs } from './lib/types';
 import {
   MAX_PINS,
   parseState,
@@ -51,12 +51,11 @@ export default function App() {
 
   const rows = useMemo(() => pipelineRows(models, state), [state]);
 
-  const providersInMode: ProviderKey[] =
-    state.providerMode === 'both' ? PROVIDERS : [state.providerMode];
+  const modeProviders = providersInMode(state.providerMode);
 
   const series: ScatterSeries[] = useMemo(
     () =>
-      providersInMode.map((p) => {
+      modeProviders.map((p) => {
         const turnsByPoint = new Map<string, number | null>();
         const points: FrontierPoint[] = [];
         for (const r of rows) {
@@ -71,7 +70,7 @@ export default function App() {
         }
         return { provider: p, points, turnsByPoint };
       }),
-    // providersInMode is derived from state.providerMode; rows already depends on state.
+    // modeProviders is derived from state.providerMode; rows already depends on state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [state, rows],
   );
@@ -125,7 +124,7 @@ export default function App() {
           <h1>Model Value Explorer</h1>
           <p className="tagline">
             Compare LLM providers by price and capability — Artificial Analysis Intelligence
-            Index vs. cost per turn on {PROVIDER_LABELS.nous} and {PROVIDER_LABELS.openrouter}.
+            Index vs. cost per turn on {PROVIDERS.map((p) => PROVIDER_LABELS[p]).join(', ')}.
           </p>
         </div>
         <button type="button" className="copy-button" onClick={copyLink}>

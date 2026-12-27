@@ -1,9 +1,9 @@
 import { pointsPerDollar, resolveCacheReadPrice, turnCost, turnsPerBudget } from './calc';
 import { displayName } from './names';
 import type { SortDir, SortKey } from './urlState';
-import type { BudgetInputs, ModelRecord, ProviderKey, ProviderMode } from './types';
+import { PROVIDERS, type BudgetInputs, type ModelRecord, type ProviderKey, type ProviderMode } from './types';
 
-/** One table row. In "both" mode there is one row per (model, provider) pair. */
+/** One table row. In "all" mode there is one row per (model, provider) pair. */
 export interface ModelRow {
   key: string;
   model: ModelRecord;
@@ -17,13 +17,11 @@ export interface ModelRow {
   pointsPerDollar: number | null;
 }
 
-const PROVIDER_ORDER: ProviderKey[] = ['nous', 'openrouter'];
-
 /**
  * Build table rows from the scored models (every model with an aa_index).
  * - Single-provider mode: one row per scored model; price/turn cells are null
  *   ("—") when the model is not offered on that provider.
- * - Both mode: one row per (model, provider) with a price; models without a
+ * - "all" mode: one row per (model, provider) with a price; models without a
  *   price on a provider simply get no row for it.
  */
 export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: BudgetInputs): ModelRow[] {
@@ -31,8 +29,8 @@ export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: Bud
   for (const m of models) {
     if (m.aa_index === null) continue;
     const providers: ProviderKey[] =
-      mode === 'both'
-        ? PROVIDER_ORDER.filter((p) => m.provider_pricing?.[p] != null)
+      mode === 'all'
+        ? PROVIDERS.filter((p) => m.provider_pricing?.[p] != null)
         : [mode];
     for (const provider of providers) {
       const price = m.provider_pricing?.[provider] ?? null;

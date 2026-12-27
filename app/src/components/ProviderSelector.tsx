@@ -1,15 +1,15 @@
 import { freshnessLine } from '../lib/format';
 import {
+  PROVIDERS,
   PROVIDER_LABELS,
+  providersInMode,
   type Manifest,
-  type ProviderKey,
   type ProviderMode,
 } from '../lib/types';
 
 const MODES: { value: ProviderMode; label: string }[] = [
-  { value: 'nous', label: PROVIDER_LABELS.nous },
-  { value: 'openrouter', label: PROVIDER_LABELS.openrouter },
-  { value: 'both', label: 'Both (overlay)' },
+  ...PROVIDERS.map((p) => ({ value: p, label: PROVIDER_LABELS[p] })),
+  { value: 'all', label: 'All (overlay)' },
 ];
 
 export function ProviderSelector({
@@ -50,8 +50,7 @@ export function FreshnessBanner({
   nowMs: number;
 }) {
   const lines: string[] = [];
-  const providerKeys: ProviderKey[] = mode === 'both' ? ['nous', 'openrouter'] : [mode];
-  for (const p of providerKeys) {
+  for (const p of providersInMode(mode)) {
     const src = manifest.sources[`${p}_pricing`];
     if (src) {
       lines.push(

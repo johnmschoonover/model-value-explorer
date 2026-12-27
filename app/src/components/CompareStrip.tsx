@@ -114,7 +114,7 @@ export function CompareStrip({ pinnedModels, providerMode, inputs, onUnpin }: Pr
                 model={m}
                 provider={p}
                 inputs={inputs}
-                active={providerMode === 'both' || providerMode === p}
+                active={providerMode === 'all' || providerMode === p}
               />
             ))}
           </article>
