@@ -1,8 +1,9 @@
 # Model Value Explorer
 
 A static web app for comparing LLM providers by **price** and **capability**. Capability is the
-Artificial Analysis Intelligence Index; price is tracked per provider (Nous Portal and
-OpenRouter). The app answers "what is the best value for my budget?" with a sortable table of
+Artificial Analysis Intelligence Index; price is tracked per provider (Nous Portal, OpenRouter,
+and Google AI Studio, with the pipeline built so another pricing source is one registry entry).
+The app answers "what is the best value for my budget?" with a sortable table of
 scored models, a live budget calculator, a log-scale cost-vs-capability scatter with a
 toggleable Pareto frontier, and a comparison strip for up to four models.
 
@@ -82,7 +83,7 @@ cost are all kept.
 
 ```bash
 python3 scripts/refresh.py                        # refresh only sources past their TTL
-python3 scripts/refresh.py --force                # refetch all three
+python3 scripts/refresh.py --force                # refetch every source
 python3 scripts/refresh.py --source aa_index      # consider one source (TTL still honoured)
 python3 scripts/refresh.py --source aa_index --force   # refetch only that source
 python3 scripts/refresh.py --summary              # just the per-source result table
@@ -101,6 +102,7 @@ The pipeline and its tests are standard library only (see `requirements.txt`); P
 | --- | --- | --- |
 | `data/sources/nous_pricing.json` | Nous Portal model catalog prices | 24 h |
 | `data/sources/openrouter_pricing.json` | OpenRouter catalog prices, context, modalities | 24 h |
+| `data/sources/google_pricing.json` | Google AI Studio (Gemini API) list prices | 24 h |
 | `data/sources/aa_index.json` | Artificial Analysis Intelligence Index per model page | 168 h (7 d) |
 
 Each cache file is `{"fetched_at", "expires_at", "count", "data"}`. A file is reused while
@@ -114,9 +116,26 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
    store. On a machine without that package or those credentials the source is skipped and the
    committed snapshot stays in place.
 2. **OpenRouter pricing** — `GET https://openrouter.ai/api/v1/models`, public, no auth.
-3. **Artificial Analysis Intelligence Index** — `https://artificialanalysis.ai/sitemap.xml`
+3. **Google AI Studio (Gemini API) pricing** — `GET https://aistudio.google.com/docs/pricing.md`,
+   the pricing docs served as raw markdown, public, no auth. Each model section's HTML price table
+   is read for `Input price` / `Output price` / `Context caching price`; ids are namespaced under
+   `google/` so a Gemini model also sold on OpenRouter merges into one record. Only token-priced
+   models are kept — sections billed per minute (audio/live), per image, or for embeddings/music
+   are dropped rather than mis-scaled, and cache-cell "storage price" clauses are stripped. A
+   dated price ("$0.75 through Dec 31, 2026; $1.50 after") takes the currently effective amount.
+4. **Artificial Analysis Intelligence Index** — `https://artificialanalysis.ai/sitemap.xml`
    gives the model slugs; each model page is fetched (8 concurrent workers, 45 s timeout) and its
    embedded release entry is read for `intelligenceIndex`.
+
+### Adding a pricing provider
+
+A new provider is a registry edit, not a code rewrite. In `scripts/refresh.py`: add one
+`SourceSpec(..., role="pricing")` to `SOURCES`, one fetcher to `FETCHERS`, and one normaliser to
+`NORMALISERS`; the join, manifest, and summary all read the provider list from `PROVIDERS`
+(derived from the specs). In the app (`app/src/lib/types.ts`) add the key to `ProviderKey` and
+`SourceKey`, one entry each to `PROVIDER_LABELS` and `PROVIDERS`, and a colour token
+(`--<key>`, light + dark) in `app/src/styles.css`. The selector, scatter series, panels, compare
+strip, and freshness banner all iterate `PROVIDERS` and need no further change.
 
 ### Capability scoring rules
 
@@ -157,9 +176,10 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 }
 ```
 
-- **Units: every numeric price is USD per 1,000,000 tokens** (float). Both upstreams publish
-  USD-per-token decimal strings; the pipeline multiplies by 1e6 so the app can compute
-  `tokens / 1e6 * price` directly. `manifest.json["pricing_unit"]` repeats the declaration.
+- **Units: every numeric price is USD per 1,000,000 tokens** (float). Nous and OpenRouter publish
+  USD-per-token decimal strings, which the pipeline multiplies by 1e6; Google publishes USD-per-1M
+  figures directly, parsed as-is. Either way the app computes `tokens / 1e6 * price`.
+  `manifest.json["pricing_unit"]` repeats the declaration.
 - **Absent ≠ zero.** `input_cache_read` / `input_cache_write` are omitted from a provider's
   object when that provider does not publish the field (e.g. Nous `openai/gpt-5.5-pro` has no
   cache-read price). Treat a missing key as "no cache discount — fall back to the input price".
@@ -168,8 +188,8 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 - `context_window` and `modalities` come from OpenRouter (Nous publishes neither); `null` when the
   model is not listed there.
 - `aa_index` is `null` unless AA publishes a numeric index for the model (see the mapping rules
-  above). Expect most models to be unscored: on 2026-12-27 only 40 of the 156 catalogued models
-  that had an AA page carried a number (511 of 551 records are `null`).
+  above). Expect most models to be unscored: on 2026-12-27, 520 of the 560 records carry
+  `aa_index: null` and only 40 have a number.
 
 `data/manifest.json`:
 
@@ -177,11 +197,13 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 {
   "generated_at": "2026-12-27T19:15:04+00:00",
   "pricing_unit": "usd_per_million_tokens",
-  "model_count": 551,
+  "model_count": 560,
   "sources": {
     "nous_pricing":       {"fetched_at": "...", "expires_at": "...", "count": 438,
                            "ttl_hours": 24.0, "status": "fresh"},
     "openrouter_pricing": {"fetched_at": "...", "expires_at": "...", "count": 496,
+                           "ttl_hours": 24.0, "status": "fresh"},
+    "google_pricing":     {"fetched_at": "...", "expires_at": "...", "count": 22,
                            "ttl_hours": 24.0, "status": "fresh"},
     "aa_index":           {"fetched_at": "...", "expires_at": "...", "count": 545,
                            "ttl_hours": 168.0, "status": "fresh", "with_numeric_index": 48}
@@ -205,17 +227,19 @@ Portal catalog and no authentication material.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 44 tests, no network
+python3 -m unittest discover -s tests -v    # 50 tests, no network
 cd app && npm test                          # vitest unit tests, no network
 ```
 
 Covered (pipeline): TTL skip decisions (fresh, expired, `expires_at` vs `fetched_at`, corrupt
 metadata), on-disk cache file round-trip and force behaviour, AA page parsing against saved
 fixtures (escaped-quote payloads, effort-variant maximum, `null` index, unrelated slugs on the
-same page), slug → model id normalisation including all four overrides and the
+same page), Google pricing-markdown parsing against a saved fixture (dated promo prices,
+multimodal-input labels, per-minute/per-image exclusions, shared-pricing sections, cache-cell
+storage clauses), slug → model id normalisation including all four overrides and the
 `muse-wonder-full` skip, absent-vs-zero cache prices, per-token → per-million conversion,
-single-provider models, and an offline end-to-end `main()` run (files written, second run skips
-everything, `--source` refreshes only what it names).
+single-provider models, and an offline end-to-end `main()` run across all four sources (files
+written, second run skips everything, `--source` refreshes only what it names).
 
 ## CI
 
