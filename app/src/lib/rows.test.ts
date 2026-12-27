@@ -75,6 +75,29 @@ describe('buildRows', () => {
   });
 });
 
+describe('buildRows — cheapest mode and totals', () => {
+  it('one row per scored model, on its cheapest provider', () => {
+    const rows = buildRows([alpha, beta], 'cheapest', inputs);
+    expect(rows.map((r) => [r.model.id, r.provider])).toEqual([
+      ['acme/alpha', 'nous'],
+      ['acme/beta', 'nous'],
+    ]);
+  });
+
+  it('totalCost is the turn cost times the turns, and null when there is no price', () => {
+    const [row] = buildRows([alpha], 'nous', { ...inputs, turns: 250 });
+    expect(row.totalCost).toBeCloseTo(row.turnCost! * 250, 10);
+    const [none] = buildRows([beta], 'openrouter', inputs);
+    expect(none.totalCost).toBeNull();
+  });
+
+  it('sorts by totalCost', () => {
+    const rows = buildRows([alpha, beta], 'nous', inputs);
+    const costs = sortRows(rows, 'totalCost', 'asc').map((r) => r.totalCost!);
+    expect(costs[0]).toBeLessThan(costs[1]);
+  });
+});
+
 describe('filterRows — capability floor', () => {
   const rows = buildRows([alpha, beta], 'all', inputs);
 

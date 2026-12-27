@@ -1,5 +1,6 @@
-import { pointsPerDollar, resolveCacheReadPrice, turnCost, turnsPerBudget } from './calc';
+import { pointsPerDollar, resolveCacheReadPrice, totalCost, turnCost, turnsPerBudget } from './calc';
 import { displayName } from './names';
+import { cheapestProvider } from './range';
 import type { SortDir, SortKey } from './urlState';
 import { PROVIDERS, type BudgetInputs, type ModelRecord, type ProviderKey, type ProviderMode } from './types';
 
@@ -13,6 +14,7 @@ export interface ModelRow {
   priceOut: number | null;
   cacheRead: number | null;
   turnCost: number | null;
+  totalCost: number | null;
   turnsPerBudget: number | null;
   pointsPerDollar: number | null;
 }
@@ -23,15 +25,21 @@ export interface ModelRow {
  *   ("—") when the model is not offered on that provider.
  * - "all" mode: one row per (model, provider) with a price; models without a
  *   price on a provider simply get no row for it.
+ * - "cheapest" mode: one row per scored model, on its cheapest provider.
  */
 export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: BudgetInputs): ModelRow[] {
   const rows: ModelRow[] = [];
   for (const m of models) {
     if (m.aa_index === null) continue;
-    const providers: ProviderKey[] =
-      mode === 'all'
-        ? PROVIDERS.filter((p) => m.provider_pricing?.[p] != null)
-        : [mode];
+    let providers: ProviderKey[];
+    if (mode === 'all') {
+      providers = PROVIDERS.filter((p) => m.provider_pricing?.[p] != null);
+    } else if (mode === 'cheapest') {
+      const cheapest = cheapestProvider(m, inputs);
+      providers = cheapest === null ? [] : [cheapest];
+    } else {
+      providers = [mode];
+    }
     for (const provider of providers) {
       const price = m.provider_pricing?.[provider] ?? null;
       const cost = turnCost(price, inputs);
@@ -43,6 +51,7 @@ export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: Bud
         priceOut: price?.completion ?? null,
         cacheRead: resolveCacheReadPrice(price),
         turnCost: cost,
+        totalCost: totalCost(cost, inputs.turns),
         turnsPerBudget: turnsPerBudget(inputs.budget, cost),
         pointsPerDollar: pointsPerDollar(m.aa_index, cost),
       });
@@ -80,6 +89,8 @@ export function sortRows(rows: ModelRow[], key: SortKey, dir: SortDir): ModelRow
         return r.priceOut;
       case 'turnCost':
         return r.turnCost;
+      case 'totalCost':
+        return r.totalCost;
       case 'turnsPerBudget':
         return r.turnsPerBudget;
       case 'pointsPerDollar':
