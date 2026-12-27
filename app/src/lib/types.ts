@@ -70,6 +70,54 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   google: 'Google AI Studio',
 };
 
+export interface ProviderAccess {
+  keyEnv: string;
+  baseUrl: string;
+  opencodeId: string;
+  opencodeBuiltIn: boolean;
+  hermesId: string;
+  hermesLogin: boolean;
+  litellmPrefix: string;
+  litellmApiBase: boolean;
+  modelId: (id: string) => string;
+}
+
+export const PROVIDER_ACCESS: Record<ProviderKey, ProviderAccess> = {
+  nous: {
+    keyEnv: 'NOUS_API_KEY',
+    baseUrl: 'https://inference-api.nousresearch.com/v1',
+    opencodeId: 'nous',
+    opencodeBuiltIn: false,
+    hermesId: 'nous',
+    hermesLogin: true,
+    litellmPrefix: 'openai/',
+    litellmApiBase: true,
+    modelId: (id) => id,
+  },
+  openrouter: {
+    keyEnv: 'OPENROUTER_API_KEY',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    opencodeId: 'openrouter',
+    opencodeBuiltIn: true,
+    hermesId: 'openrouter',
+    hermesLogin: false,
+    litellmPrefix: 'openrouter/',
+    litellmApiBase: false,
+    modelId: (id) => id,
+  },
+  google: {
+    keyEnv: 'GEMINI_API_KEY',
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    opencodeId: 'google',
+    opencodeBuiltIn: true,
+    hermesId: 'gemini',
+    hermesLogin: false,
+    litellmPrefix: 'gemini/',
+    litellmApiBase: false,
+    modelId: (id) => (id.startsWith('google/') ? id.slice('google/'.length) : id),
+  },
+};
+
 export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter', 'google'];
 
 /** 'all', 'cheapest' or the single selected provider — the providers a ProviderMode displays. */
