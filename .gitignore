@@ -5,14 +5,15 @@ __pycache__/
 .venv/
 venv/
 
-# Node / Vite (app/ is owned by MVE-02)
+# Node / Vite build output (app/)
 node_modules/
-app/dist/
+dist/
 *.tsbuildinfo
 
 # Local secrets — never commit credentials of any kind
 .env
 .env.*
+.dev.vars
 *.pem
 *.key
 auth_store.json
