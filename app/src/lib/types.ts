@@ -37,7 +37,7 @@ export interface Manifest {
   sources: Record<SourceKey, SourceMeta>;
 }
 
-export type ProviderMode = ProviderKey | 'all';
+export type ProviderMode = ProviderKey | 'cheapest' | 'all';
 export type ChartMode = 'overlay' | 'panels';
 
 /** The budget-calculator knobs. */
@@ -65,7 +65,7 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
 
 export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter', 'google'];
 
-/** 'all' or the single selected provider — the providers a ProviderMode displays. */
+/** 'all', 'cheapest' or the single selected provider — the providers a ProviderMode displays. */
 export function providersInMode(mode: ProviderMode): ProviderKey[] {
-  return mode === 'all' ? PROVIDERS : [mode];
+  return mode === 'all' || mode === 'cheapest' ? PROVIDERS : [mode];
 }
