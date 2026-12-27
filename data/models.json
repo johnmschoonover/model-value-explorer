@@ -1940,7 +1940,7 @@
   }
  },
  {
-  "aa_index": 39.565035,
+  "aa_index": null,
   "context_window": 1048576,
   "id": "deepseek/deepseek-v4.1-flash",
   "modalities": [
@@ -2032,7 +2032,7 @@
   }
  },
  {
-  "aa_index": null,
+  "aa_index": 39.565035,
   "context_window": 1048576,
   "id": "deepseek/deepseek-v4.1-flash-1214",
   "modalities": [

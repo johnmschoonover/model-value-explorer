@@ -139,11 +139,16 @@ AA_SLUG_MODEL_OVERRIDES = {
     "amazon-ergo": "amazon/ergo-1.0",
     "reflection-beam": "reflection/beam-1.0-501b-a23b",
     "tencent-hy4": "tencent/hy4",
+    # AA's undated page follows DeepSeek's newest build; the undated provider id stays on 0910.
+    "deepseek-v4-1-flash": "deepseek/deepseek-v4.1-flash-1214",
 }
 
 # Ambiguous: Artificial Analysis has both `muse-wonder` and `muse-wonder-full` while Nous
 # Portal lists only one `muse-wonder`. Assigning the "full" score would be a guess.
 AA_SLUG_SKIP = frozenset({"muse-wonder-full"})
+
+# A dated build in an AA display name, e.g. "DeepSeek V4.1 Flash 1214".
+AA_BUILD_RE = re.compile(r"\b\d{4}\b")
 
 
 # --------------------------------------------------------------------------- sources
@@ -838,6 +843,7 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
         "aa_skipped_slugs": sorted(AA_SLUG_SKIP),
         "aa_override_hits": [],
         "aa_collisions": [],
+        "aa_build_mismatches": [],
     }
 
     provider_data: dict[str, dict] = {}
@@ -875,6 +881,13 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
             model_id
         )
 
+    def flag_build_mismatch(slug: str, name: object, model_id: str) -> None:
+        builds = AA_BUILD_RE.findall(name) if isinstance(name, str) else []
+        if any(build not in model_id for build in builds):
+            diagnostics["aa_build_mismatches"].append(
+                {"slug": slug, "name": name, "id": model_id}
+            )
+
     for slug, entry in sorted(aa.items()):
         if not isinstance(entry, dict) or slug in AA_SLUG_SKIP:
             continue
@@ -885,6 +898,7 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
         if override is not None:
             if override in canonical_ids:
                 index_by_id[override] = index
+                flag_build_mismatch(slug, entry.get("name"), override)
                 diagnostics["aa_override_hits"].append(slug)
                 diagnostics["aa_matched_slugs"] += 1
             continue
@@ -899,6 +913,7 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
             )
         for model_id in candidates:
             index_by_id[model_id] = index
+            flag_build_mismatch(slug, entry.get("name"), model_id)
 
     def published(entries: list[dict], field: str) -> object:
         """Descriptive fields: first provider (in PROVIDERS order) that publishes one wins;
@@ -1100,6 +1115,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     models, diagnostics = build_models(sources)
+    for miss in diagnostics["aa_build_mismatches"]:
+        print(
+            f"refresh: warning: AA scores '{miss['name']}' but the score went to "
+            f"{miss['id']}; check AA_SLUG_MODEL_OVERRIDES['{miss['slug']}']",
+            file=sys.stderr,
+        )
     write_json(MODELS_PATH, models)
     manifest = build_manifest(sources, models, diagnostics, now)
     write_json(MANIFEST_PATH, manifest)

@@ -150,10 +150,13 @@ strip, and freshness banner all iterate `PROVIDERS` and need no further change.
   `null`, and `data/models.json` keeps `aa_index: null`. **Never invent a score.** Null means
   "unscored", not zero, and unscored models must be excluded from index-driven charts.
 - AA slugs map onto provider model ids by normalising both sides (lowercase, drop everything that
-  is not alphanumeric) and comparing against the part after `/` in the model id. Four slugs need
+  is not alphanumeric) and comparing against the part after `/` in the model id. Five slugs need
   an explicit table (`AA_SLUG_MODEL_OVERRIDES` in `scripts/refresh.py`):
   `mistral-5-0-flash → mistralai/mistral-5-flash`, `amazon-ergo → amazon/ergo-1.0`,
-  `reflection-beam → reflection/beam-1.0-501b-a23b`, `tencent-hy4 → tencent/hy4`.
+  `reflection-beam → reflection/beam-1.0-501b-a23b`, `tencent-hy4 → tencent/hy4`,
+  `deepseek-v4-1-flash → deepseek/deepseek-v4.1-flash-1214`.
+- AA reuses an undated page for the newest dated build of a model. When the entry's name carries a
+  build number that the matched id does not, the refresh prints a warning: update the table.
 - `muse-wonder-full` is deliberately skipped: AA lists both it and `muse-wonder` while Nous
   Portal lists one `muse-wonder`, so choosing a score would be a guess.
 - Only ids that exist in a pricing catalog become records. An AA page with no priced counterpart
@@ -229,7 +232,7 @@ Portal catalog and no authentication material.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 56 tests, no network
+python3 -m unittest discover -s tests -v    # 59 tests, no network
 cd app && npm test                          # vitest unit tests, no network
 ```
 
@@ -238,7 +241,7 @@ metadata), on-disk cache file round-trip and force behaviour, AA page parsing ag
 fixtures (escaped-quote payloads, effort-variant maximum, `null` index, unrelated slugs on the
 same page), Google pricing-markdown parsing against a saved fixture (dated promo prices,
 multimodal-input labels, per-minute/per-image exclusions, shared-pricing sections, cache-cell
-storage clauses), slug → model id normalisation including all four overrides and the
+storage clauses), slug → model id normalisation including all five overrides and the
 `muse-wonder-full` skip, absent-vs-zero cache prices, per-token → per-million conversion,
 single-provider models, and an offline end-to-end `main()` run across all four sources (files
 written, second run skips everything, `--source` refreshes only what it names).

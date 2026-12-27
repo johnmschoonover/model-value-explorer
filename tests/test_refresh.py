@@ -510,7 +510,7 @@ class SlugNormalisation(unittest.TestCase):
         )
         self.assertEqual(refresh.model_part("no-provider-slug"), "no-provider-slug")
 
-    def test_overrides_table_matches_the_four_known_cases(self):
+    def test_overrides_table_matches_the_known_cases(self):
         self.assertEqual(
             refresh.AA_SLUG_MODEL_OVERRIDES,
             {
@@ -518,7 +518,52 @@ class SlugNormalisation(unittest.TestCase):
                 "amazon-ergo": "amazon/ergo-1.0",
                 "reflection-beam": "reflection/beam-1.0-501b-a23b",
                 "tencent-hy4": "tencent/hy4",
+                "deepseek-v4-1-flash": "deepseek/deepseek-v4.1-flash-1214",
             },
+        )
+
+    def _deepseek_join(self, aa_name):
+        price = {"pricing": {"prompt": 1.0, "completion": 2.0}}
+        nous = {
+            "deepseek/deepseek-v4.1-flash": {"name": "V4.1 Flash", **price},
+            "deepseek/deepseek-v4.1-flash-1214": {"name": "V4.1 Flash 1214", **price},
+        }
+        aa = {"deepseek-v4-1-flash": {"intelligence_index": 39.5, "name": aa_name}}
+        records, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
+        return {r["id"]: r["aa_index"] for r in records}, diagnostics
+
+    def test_undated_deepseek_page_scores_the_1214_build_only(self):
+        scores, diagnostics = self._deepseek_join("DeepSeek V4.1 Flash 1214")
+        self.assertEqual(
+            scores,
+            {
+                "deepseek/deepseek-v4.1-flash": None,
+                "deepseek/deepseek-v4.1-flash-1214": 39.5,
+            },
+        )
+        self.assertEqual(diagnostics["aa_build_mismatches"], [])
+
+    def test_override_left_behind_by_a_newer_build_is_flagged(self):
+        _, diagnostics = self._deepseek_join("DeepSeek V4.1 Flash 0305")
+        self.assertEqual(
+            diagnostics["aa_build_mismatches"],
+            [
+                {
+                    "slug": "deepseek-v4-1-flash",
+                    "name": "DeepSeek V4.1 Flash 0305",
+                    "id": "deepseek/deepseek-v4.1-flash-1214",
+                }
+            ],
+        )
+
+    def test_dated_score_on_an_undated_id_is_flagged(self):
+        nous = {
+            "acme/one": {"name": "One", "pricing": {"prompt": 1.0, "completion": 2.0}}
+        }
+        aa = {"one": {"intelligence_index": 20.0, "name": "Acme One 1130"}}
+        _, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
+        self.assertEqual(
+            [m["id"] for m in diagnostics["aa_build_mismatches"]], ["acme/one"]
         )
 
     def test_overrides_are_applied_during_join(self):
