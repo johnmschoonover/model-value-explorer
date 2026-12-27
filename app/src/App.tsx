@@ -11,8 +11,8 @@ import { pipelineRows } from './lib/rows';
 import { PROVIDERS, PROVIDER_LABELS, providersInMode, type BudgetInputs } from './lib/types';
 import {
   MAX_PINS,
+  createUrlWriter,
   parseState,
-  replaceUrl,
   type AppState,
   type SortKey,
 } from './lib/urlState';
@@ -28,16 +28,18 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => parseState(window.location.search));
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimer = useRef<number | null>(null);
+  const [urlWriter] = useState(() => createUrlWriter());
 
   useEffect(() => {
-    replaceUrl(state);
-  }, [state]);
+    urlWriter.schedule(state);
+  }, [state, urlWriter]);
 
   useEffect(
     () => () => {
+      urlWriter.flush();
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
     },
-    [],
+    [urlWriter],
   );
 
   const patch = (p: Partial<AppState>) => setState((s) => ({ ...s, ...p }));
@@ -106,6 +108,7 @@ export default function App() {
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2_000);
     };
+    urlWriter.flush();
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(window.location.href).then(
         () => done(true),
