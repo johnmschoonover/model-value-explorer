@@ -65,3 +65,15 @@ export function formatIndex(n: number | null): string {
 export function formatContext(n: number | null): string {
   return n === null || !Number.isFinite(n) ? '—' : intFmt.format(n);
 }
+
+const totalSigFmt = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 });
+const totalWholeFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+/** Total cost across turns, e.g. "$0.0042", "$25.80", "$1,150". */
+export function formatTotal(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return '—';
+  if (n === 0) return '$0';
+  if (n < 0.1) return `$${totalSigFmt.format(n)}`;
+  if (n < 100) return `$${n.toFixed(2)}`;
+  return `$${totalWholeFmt.format(n)}`;
+}
