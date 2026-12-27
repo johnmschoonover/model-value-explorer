@@ -1,0 +1,60 @@
+export type ProviderKey = 'nous' | 'openrouter';
+
+/** One provider's pricing row, $ per 1M tokens. Fields may be null (not offered). */
+export interface ProviderPrice {
+  prompt: number | null;
+  completion: number | null;
+  input_cache_read: number | null;
+  input_cache_write: number | null;
+}
+
+/** A row of data/models.json (shape owned by MVE-01 — do not change the pipeline). */
+export interface ModelRecord {
+  id: string;
+  name: string | null;
+  aa_index: number | null;
+  context_window: number | null;
+  modalities: string[] | null;
+  provider_pricing: Partial<Record<ProviderKey, ProviderPrice | null>> | null;
+}
+
+export interface SourceMeta {
+  count: number;
+  expires_at: string;
+  fetched_at: string;
+  status: string;
+  ttl_hours: number;
+  with_numeric_index?: number;
+}
+
+export type SourceKey = 'aa_index' | 'nous_pricing' | 'openrouter_pricing';
+
+/** Shape of data/manifest.json. */
+export interface Manifest {
+  generated_at: string;
+  model_count: number;
+  pricing_unit: string;
+  sources: Record<SourceKey, SourceMeta>;
+}
+
+export type ProviderMode = ProviderKey | 'both';
+export type ChartMode = 'overlay' | 'panels';
+
+/** The four budget-calculator knobs. */
+export interface BudgetInputs {
+  /** dollars */
+  budget: number;
+  /** input tokens per turn */
+  inputTokens: number;
+  /** percent, 0–100 */
+  cacheHitPct: number;
+  /** output tokens per turn */
+  outputTokens: number;
+}
+
+export const PROVIDER_LABELS: Record<ProviderKey, string> = {
+  nous: 'Nous Portal',
+  openrouter: 'OpenRouter',
+};
+
+export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter'];
