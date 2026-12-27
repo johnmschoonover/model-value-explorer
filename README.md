@@ -243,6 +243,20 @@ storage clauses), slug → model id normalisation including all four overrides a
 single-provider models, and an offline end-to-end `main()` run across all four sources (files
 written, second run skips everything, `--source` refreshes only what it names).
 
+## Pre-commit hooks
+
+Set up once per clone (needs Node, Python 3.11+ and `npm ci` already run in `app/`):
+
+```bash
+uv tool install pre-commit    # or: pipx install pre-commit
+pre-commit install
+```
+
+Each commit then checks only what it touches: ruff lint and formatting, JSON/YAML syntax, merge
+markers, oversized files, secrets (gitleaks), the pipeline unittest suite for `scripts/` and
+`tests/`, and `tsc` plus vitest for `app/` and `data/`. Run everything with
+`pre-commit run --all-files`.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request:

@@ -1,0 +1,52 @@
+# Set up once per clone:  uv tool install pre-commit && pre-commit install
+# Run on everything:      pre-commit run --all-files
+minimum_pre_commit_version: "3.2.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-json
+        # tsconfig files are JSONC
+        exclude: tsconfig.*\.json$
+      - id: check-yaml
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      - id: pipeline-tests
+        name: pipeline tests (unittest)
+        entry: python3 -m unittest discover -s tests
+        language: system
+        pass_filenames: false
+        files: ^(scripts|tests)/
+
+      - id: app-typecheck
+        name: app type check (tsc)
+        entry: npm --prefix app exec -- tsc --noEmit -p app
+        language: system
+        pass_filenames: false
+        files: ^(app|data)/
+
+      - id: app-tests
+        name: app tests (vitest)
+        entry: npm --prefix app test
+        language: system
+        pass_filenames: false
+        # the app bakes data/*.json in at build time, so a data refresh can break it too
+        files: ^(app|data)/
