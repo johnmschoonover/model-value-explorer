@@ -499,6 +499,9 @@ def write_json(path: Path, payload: object) -> None:
             json.dump(payload, temp.file, ensure_ascii=False, indent=1, sort_keys=True)
             temp.file.write("\n")
         os.replace(temp.name, path)
+        # NamedTemporaryFile creates 0600; these are public static artifacts that a local
+        # preview server (or a Pages upload running as another user) must be able to read.
+        os.chmod(path, 0o644)
     except BaseException:
         try:
             os.unlink(temp.name)
