@@ -512,5 +512,62 @@ class PipelineEndToEnd(unittest.TestCase):
         self.assertFalse(refresh.MODELS_PATH.exists())
 
 
+class DataDirFlag(unittest.TestCase):
+    """--data-dir must actually redirect every write (review round 1 [MAJOR]).
+
+    The module globals are first pointed at a guard dir; main() is then driven with
+    --data-dir <alt>. Before the fix main() ignored the flag and wrote into the guard
+    dir (or, from a plain CLI, into the repo's committed data/); after the fix all
+    five artifacts land under <alt> and the guard dir stays empty.
+    """
+
+    NOUS = {"x/model": {"name": "X", "prompt": "0.000001", "completion": "0.000002"}}
+    OPENROUTER = [{"id": "x/model", "name": "X", "context_length": 1000,
+                   "pricing": {"prompt": "0.000001"}}]
+    AA = {"model": {"intelligence_index": 10.0}}
+
+    def setUp(self):
+        self._saved = (refresh.SOURCES, refresh.SOURCES_BY_NAME, refresh.DATA_DIR,
+                       refresh.SOURCES_DIR, refresh.MODELS_PATH, refresh.MANIFEST_PATH,
+                       dict(refresh.FETCHERS))
+        self.guard = Path(tempfile.mkdtemp(prefix="mve-refresh-guard-"))
+        self.alt = Path(tempfile.mkdtemp(prefix="mve-refresh-alt-"))
+        refresh.apply_data_dir(self.guard)
+        refresh.FETCHERS["nous_pricing"] = lambda force: self.NOUS
+        refresh.FETCHERS["openrouter_pricing"] = lambda force: self.OPENROUTER
+        refresh.FETCHERS["aa_index"] = lambda force: self.AA
+
+    def tearDown(self):
+        (refresh.SOURCES, refresh.SOURCES_BY_NAME, refresh.DATA_DIR, refresh.SOURCES_DIR,
+         refresh.MODELS_PATH, refresh.MANIFEST_PATH, refresh.FETCHERS) = \
+            (self._saved[0], self._saved[1], self._saved[2], self._saved[3],
+             self._saved[4], self._saved[5], self._saved[6])
+        shutil.rmtree(self.guard, ignore_errors=True)
+        shutil.rmtree(self.alt, ignore_errors=True)
+
+    def test_data_dir_flag_redirects_all_five_artifacts(self):
+        self.assertEqual(refresh.main(["--force", "--data-dir", str(self.alt), "--json"]), 0)
+        # every artifact under the requested dir ...
+        self.assertEqual(sorted(p.name for p in (self.alt / "sources").iterdir()),
+                         ["aa_index.json", "nous_pricing.json", "openrouter_pricing.json"])
+        self.assertTrue((self.alt / "models.json").is_file())
+        self.assertTrue((self.alt / "manifest.json").is_file())
+        models = json.loads((self.alt / "models.json").read_text())
+        self.assertEqual([m["id"] for m in models], ["x/model"])
+        self.assertEqual(models[0]["aa_index"], 10.0)
+        # ... and nothing written anywhere else
+        self.assertFalse((self.guard / "models.json").exists())
+        self.assertFalse((self.guard / "manifest.json").exists())
+        self.assertFalse((self.guard / "sources").exists())
+
+    def test_no_data_dir_flag_still_writes_to_the_default_dir(self):
+        self.assertEqual(refresh.main(["--force", "--json"]), 0)
+        self.assertTrue((self.guard / "models.json").is_file())
+        self.assertTrue((self.guard / "manifest.json").is_file())
+        self.assertEqual(sorted(p.name for p in (self.guard / "sources").iterdir()),
+                         ["aa_index.json", "nous_pricing.json", "openrouter_pricing.json"])
+        self.assertFalse((self.alt / "models.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
