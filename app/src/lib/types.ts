@@ -37,6 +37,13 @@ export interface Manifest {
   sources: Record<SourceKey, SourceMeta>;
 }
 
+export type JobKey = 'main' | 'fast' | 'fallback';
+export type Route = ProviderKey | 'custom';
+export interface JobSlot {
+  modelId: string;
+  route: Route;
+}
+
 export type ProviderMode = ProviderKey | 'cheapest' | 'all';
 export type ChartMode = 'overlay' | 'panels';
 
