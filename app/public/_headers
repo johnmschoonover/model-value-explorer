@@ -1,0 +1,11 @@
+# Cloudflare Pages cache rules — Vite copies this file from app/public/ into
+# app/dist/ at build time and Pages applies it to the deployment.
+#
+# Hashed build assets are immutable (content-hashed filenames); index.html
+# must revalidate so every new deploy is picked up immediately.
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
