@@ -7,6 +7,7 @@ export type SortKey =
   | 'priceIn'
   | 'priceOut'
   | 'turnCost'
+  | 'totalCost'
   | 'turnsPerBudget'
   | 'pointsPerDollar'
   | 'contextWindow';
@@ -45,7 +46,7 @@ export const DEFAULT_STATE: AppState = {
   pinned: [],
 };
 
-const PROVIDER_MODES: ProviderMode[] = [...PROVIDERS, 'all'];
+const PROVIDER_MODES: ProviderMode[] = [...PROVIDERS, 'cheapest', 'all'];
 const CHART_MODES: ChartMode[] = ['overlay', 'panels'];
 const SORT_KEYS: SortKey[] = [
   'name',
@@ -53,6 +54,7 @@ const SORT_KEYS: SortKey[] = [
   'priceIn',
   'priceOut',
   'turnCost',
+  'totalCost',
   'turnsPerBudget',
   'pointsPerDollar',
   'contextWindow',
