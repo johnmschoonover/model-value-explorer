@@ -40,10 +40,12 @@ export interface Manifest {
 export type ProviderMode = ProviderKey | 'all';
 export type ChartMode = 'overlay' | 'panels';
 
-/** The four budget-calculator knobs. */
+/** The budget-calculator knobs. */
 export interface BudgetInputs {
   /** dollars */
   budget: number;
+  /** number of turns the total cost is projected over */
+  turns: number;
   /** input tokens per turn */
   inputTokens: number;
   /** percent, 0–100 */

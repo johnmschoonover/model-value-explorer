@@ -47,3 +47,9 @@ export function pointsPerDollar(aaIndex: number | null, cost: number | null): nu
   if (aaIndex === null || cost === null || !(cost > 0)) return null;
   return aaIndex / cost;
 }
+
+/** Total cost of `turns` turns. A missing cost stays null; negative turns count as 0. */
+export function totalCost(cost: number | null, turns: number): number | null {
+  if (cost === null) return null;
+  return cost * Math.max(0, turns);
+}
