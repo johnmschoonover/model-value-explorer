@@ -34,6 +34,7 @@ export const DEFAULT_STATE: AppState = {
   chartMode: 'overlay',
   showPareto: true,
   budget: 20,
+  turns: 1_000,
   inputTokens: 30_000,
   cacheHitPct: 90,
   outputTokens: 2_000,
@@ -92,6 +93,7 @@ export function parseState(search: string): AppState {
     chartMode: oneOf(params.get('chart'), CHART_MODES, DEFAULT_STATE.chartMode),
     showPareto: params.get('pareto') !== '0',
     budget: numParam(params, 'budget', DEFAULT_STATE.budget, 0.01, 1_000_000),
+    turns: numParam(params, 'turns', DEFAULT_STATE.turns, 1, 1_000_000_000),
     inputTokens: numParam(params, 'in', DEFAULT_STATE.inputTokens, 0, 100_000_000),
     cacheHitPct: numParam(params, 'cache', DEFAULT_STATE.cacheHitPct, 0, 100),
     outputTokens: numParam(params, 'out', DEFAULT_STATE.outputTokens, 0, 100_000_000),
@@ -110,6 +112,7 @@ export function serializeState(state: AppState): string {
   p.set('chart', state.chartMode);
   p.set('pareto', state.showPareto ? '1' : '0');
   p.set('budget', String(state.budget));
+  p.set('turns', String(state.turns));
   p.set('in', String(state.inputTokens));
   p.set('cache', String(state.cacheHitPct));
   p.set('out', String(state.outputTokens));
