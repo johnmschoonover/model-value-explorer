@@ -1,0 +1,29 @@
+{
+ "generated_at": "2026-12-27T19:15:39+00:00",
+ "model_count": 551,
+ "pricing_unit": "usd_per_million_tokens",
+ "sources": {
+  "aa_index": {
+   "count": 545,
+   "expires_at": "2027-01-03T19:15:39+00:00",
+   "fetched_at": "2026-12-27T19:15:39+00:00",
+   "status": "fresh",
+   "ttl_hours": 168.0,
+   "with_numeric_index": 48
+  },
+  "nous_pricing": {
+   "count": 438,
+   "expires_at": "2026-12-28T19:09:11+00:00",
+   "fetched_at": "2026-12-27T19:09:11+00:00",
+   "status": "fresh",
+   "ttl_hours": 24.0
+  },
+  "openrouter_pricing": {
+   "count": 496,
+   "expires_at": "2026-12-28T19:09:11+00:00",
+   "fetched_at": "2026-12-27T19:09:11+00:00",
+   "status": "fresh",
+   "ttl_hours": 24.0
+  }
+ }
+}
