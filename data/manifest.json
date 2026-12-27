@@ -1,6 +1,6 @@
 {
- "generated_at": "2026-12-27T21:37:47+00:00",
- "model_count": 560,
+ "generated_at": "2026-12-27T22:00:41+00:00",
+ "model_count": 553,
  "pricing_unit": "usd_per_million_tokens",
  "sources": {
   "aa_index": {
@@ -12,9 +12,9 @@
    "with_numeric_index": 48
   },
   "google_pricing": {
-   "count": 22,
-   "expires_at": "2026-12-28T21:37:47+00:00",
-   "fetched_at": "2026-12-27T21:37:47+00:00",
+   "count": 14,
+   "expires_at": "2026-12-28T22:00:41+00:00",
+   "fetched_at": "2026-12-27T22:00:41+00:00",
    "status": "fresh",
    "ttl_hours": 24.0
   },

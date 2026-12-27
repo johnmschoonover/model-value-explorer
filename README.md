@@ -119,10 +119,12 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 3. **Google AI Studio (Gemini API) pricing** — `GET https://aistudio.google.com/docs/pricing.md`,
    the pricing docs served as raw markdown, public, no auth. Each model section's HTML price table
    is read for `Input price` / `Output price` / `Context caching price`; ids are namespaced under
-   `google/` so a Gemini model also sold on OpenRouter merges into one record. Only token-priced
-   models are kept — sections billed per minute (audio/live), per image, or for embeddings/music
-   are dropped rather than mis-scaled, and cache-cell "storage price" clauses are stripped. A
-   dated price ("$0.75 through Dec 31, 2026; $1.50 after") takes the currently effective amount.
+   `google/` so a Gemini model also sold on OpenRouter merges into one record. Only models whose
+   output is billed purely as text tokens are kept — sections with audio, video or image output,
+   per-minute or per-image billing, or embeddings/music are dropped rather than mis-scaled, and
+   cache-cell "storage price" clauses are stripped. A dated price ("$0.75 through Dec 31, 2026;
+   $1.50 after") takes the amount in effect on the refresh date (UTC), and a price tiered by
+   prompt length takes the base (<= 200k tokens) tier.
 4. **Artificial Analysis Intelligence Index** — `https://artificialanalysis.ai/sitemap.xml`
    gives the model slugs; each model page is fetched (8 concurrent workers, 45 s timeout) and its
    embedded release entry is read for `intelligenceIndex`.
@@ -188,7 +190,7 @@ strip, and freshness banner all iterate `PROVIDERS` and need no further change.
 - `context_window` and `modalities` come from OpenRouter (Nous publishes neither); `null` when the
   model is not listed there.
 - `aa_index` is `null` unless AA publishes a numeric index for the model (see the mapping rules
-  above). Expect most models to be unscored: on 2026-12-27, 520 of the 560 records carry
+  above). Expect most models to be unscored: on 2026-12-27, 513 of the 553 records carry
   `aa_index: null` and only 40 have a number.
 
 `data/manifest.json`:
@@ -197,13 +199,13 @@ strip, and freshness banner all iterate `PROVIDERS` and need no further change.
 {
   "generated_at": "2026-12-27T19:15:04+00:00",
   "pricing_unit": "usd_per_million_tokens",
-  "model_count": 560,
+  "model_count": 553,
   "sources": {
     "nous_pricing":       {"fetched_at": "...", "expires_at": "...", "count": 438,
                            "ttl_hours": 24.0, "status": "fresh"},
     "openrouter_pricing": {"fetched_at": "...", "expires_at": "...", "count": 496,
                            "ttl_hours": 24.0, "status": "fresh"},
-    "google_pricing":     {"fetched_at": "...", "expires_at": "...", "count": 22,
+    "google_pricing":     {"fetched_at": "...", "expires_at": "...", "count": 14,
                            "ttl_hours": 24.0, "status": "fresh"},
     "aa_index":           {"fetched_at": "...", "expires_at": "...", "count": 545,
                            "ttl_hours": 168.0, "status": "fresh", "with_numeric_index": 48}
@@ -227,7 +229,7 @@ Portal catalog and no authentication material.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 50 tests, no network
+python3 -m unittest discover -s tests -v    # 56 tests, no network
 cd app && npm test                          # vitest unit tests, no network
 ```
 

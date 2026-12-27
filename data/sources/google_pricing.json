@@ -1,5 +1,5 @@
 {
- "count": 22,
+ "count": 14,
  "data": {
   "google/gemini-2.5-flash-lite": {
    "name": "Gemini 2.5 Flash-Lite",
@@ -7,27 +7,6 @@
     "completion": 0.4,
     "input_cache_read": 0.01,
     "prompt": 0.1
-   }
-  },
-  "google/gemini-2.5-flash-native-audio-preview-12-2025": {
-   "name": "Gemini 2.5 Flash Native Audio (Live API)",
-   "pricing": {
-    "completion": 2.0,
-    "prompt": 0.5
-   }
-  },
-  "google/gemini-2.5-flash-preview-tts": {
-   "name": "Gemini 2.5 Flash Preview TTS",
-   "pricing": {
-    "completion": 10.0,
-    "prompt": 0.5
-   }
-  },
-  "google/gemini-2.5-pro-preview-tts": {
-   "name": "Gemini 2.5 Pro Preview TTS",
-   "pricing": {
-    "completion": 20.0,
-    "prompt": 1.0
    }
   },
   "google/gemini-3-flash-preview": {
@@ -44,13 +23,6 @@
     "completion": 1.5,
     "input_cache_read": 0.025,
     "prompt": 0.25
-   }
-  },
-  "google/gemini-3.1-flash-tts-preview": {
-   "name": "Gemini 3.1 Flash TTS Preview",
-   "pricing": {
-    "completion": 20.0,
-    "prompt": 1.0
    }
   },
   "google/gemini-3.1-pro-preview": {
@@ -93,20 +65,6 @@
     "prompt": 0.75
    }
   },
-  "google/gemini-3.8-flash-lite-tts": {
-   "name": "Gemini 3.8 Flash-Lite TTS",
-   "pricing": {
-    "completion": 6.0,
-    "prompt": 0.5
-   }
-  },
-  "google/gemini-3.8-flash-tts": {
-   "name": "Gemini 3.8 Flash TTS",
-   "pricing": {
-    "completion": 9.0,
-    "prompt": 0.5
-   }
-  },
   "google/gemini-4-carbon": {
    "name": "Gemini Carbon",
    "pricing": {
@@ -139,13 +97,6 @@
     "prompt": 1.5
    }
   },
-  "google/gemini-omni-1.2-flash": {
-   "name": "Gemini Omni 1.2 Flash",
-   "pricing": {
-    "completion": 9.0,
-    "prompt": 1.5
-   }
-  },
   "google/gemini-robotics-er-2-preview": {
    "name": "Gemini Robotics ER 2 Preview",
    "pricing": {
@@ -160,15 +111,8 @@
     "completion": 5.0,
     "prompt": 1.0
    }
-  },
-  "google/genie-4": {
-   "name": "Genie 4",
-   "pricing": {
-    "completion": 9.0,
-    "prompt": 1.5
-   }
   }
  },
- "expires_at": "2026-12-28T21:37:47+00:00",
- "fetched_at": "2026-12-27T21:37:47+00:00"
+ "expires_at": "2026-12-28T22:00:41+00:00",
+ "fetched_at": "2026-12-27T22:00:41+00:00"
 }

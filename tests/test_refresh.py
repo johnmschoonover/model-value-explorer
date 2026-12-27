@@ -10,8 +10,9 @@ import shutil
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO_ROOT / "scripts"
@@ -327,16 +328,20 @@ class AaPageParsing(unittest.TestCase):
 
 # --------------------------------------------------------------------- Google pricing markdown
 
+TODAY = date(2026, 12, 27)
+LAST_PROMO_DAY = date(2026, 12, 31)
+SWITCH_DAY = date(2027, 1, 1)
+
 
 class GooglePricingParsing(unittest.TestCase):
     def setUp(self):
         self.md = (FIXTURES / "google_pricing_fixture.md").read_text(encoding="utf-8")
-        self.out = refresh.normalise_google_pricing(self.md)
+        self.out = refresh.normalise_google_pricing(self.md, TODAY)
 
     def test_clean_model_keeps_current_price_from_dated_list_and_stripped_storage(self):
         rec = self.out["google/gemini-test-pro"]
         self.assertEqual(rec["name"], "Gemini Test Pro")
-        # first amount = the rate in effect today; storage clause must not shadow cache read
+        # the rate in effect on TODAY; storage clause must not shadow cache read
         self.assertEqual(
             rec["pricing"],
             {"prompt": 1.25, "completion": 10.0, "input_cache_read": 0.31},
@@ -378,18 +383,98 @@ class GooglePricingParsing(unittest.TestCase):
         )
 
     def test_cell_price_edge_cases(self):
-        self.assertIsNone(refresh._google_cell_price("Not available***"))
-        self.assertIsNone(refresh._google_cell_price("Free of charge"))
-        self.assertIsNone(refresh._google_cell_price("$12.00 or $0.018/min (audio)"))
-        self.assertIsNone(refresh._google_cell_price("$60.00 (images)"))
-        self.assertIsNone(
-            refresh._google_cell_price(
-                "$1.00 / 1,000,000 tokens per hour (storage price)"
+        def price(cell):
+            return refresh._google_cell_price(cell, TODAY)
+
+        self.assertIsNone(price("Not available***"))
+        self.assertIsNone(price("Free of charge"))
+        self.assertIsNone(price("$12.00 or $0.018/min (audio)"))
+        self.assertIsNone(price("$60.00 (images)"))
+        self.assertIsNone(price("$1.00 / 1,000,000 tokens per hour (storage price)"))
+        self.assertIsNone(price("yes"))
+        self.assertEqual(price("$1,234.50"), 1234.5)
+
+    def assert_switches(self, cell, before, after):
+        for day, expected in ((LAST_PROMO_DAY, before), (SWITCH_DAY, after)):
+            self.assertEqual(
+                refresh._google_cell_price(cell, day), expected, msg=(day, cell)
             )
+
+    def test_dated_amounts_switch_on_the_boundary_day(self):
+        self.assert_switches(
+            "$0.75 through December 31, 2026.    $1.50 starting January 1, 2027.",
+            0.75,
+            1.5,
         )
-        self.assertIsNone(refresh._google_cell_price("yes"))
-        self.assertEqual(refresh._google_cell_price("$1,234.50"), 1234.5)
-        self.assertEqual(refresh._google_cell_price("$0.20, prompts 200k"), 0.2)
+        self.assert_switches(
+            "$0.50 (text) through December 31, 2026. "
+            "$1.00 (text) starting January 1, 2027.",
+            0.5,
+            1.0,
+        )
+        self.assert_switches(
+            r"$2.50 through December 31, 2026. \\ $5.00 starting January 1, 2027.",
+            2.5,
+            5.0,
+        )
+
+    def test_storage_clause_takes_its_date_phrase_with_it(self):
+        storage = (
+            "$0.50 / 1,000,000 tokens per hour (storage price) through December 31, 2026. "
+            "$1.00 / 1,000,000 tokens per hour (storage price) starting January 1, 2027."
+        )
+        self.assert_switches(
+            "$0.075 through December 31, 2026. $0.15 starting January 1, 2027. "
+            + storage,
+            0.075,
+            0.15,
+        )
+        self.assert_switches("$0.31 " + storage, 0.31, 0.31)
+
+    def test_no_amount_in_effect_or_unreadable_date_is_none(self):
+        for cell in (
+            "$0.75 through December 31, 2025.",
+            "$1.50 starting January 1, 2028.",
+            "$0.75 through Decembre 31, 2026. $1.50 starting January 1, 2027.",
+            "$0.75 through February 30, 2027.",
+            "$0.75 through the end of the year.",
+            "Starting January 1, 2027: $1.50",
+        ):
+            self.assertIsNone(refresh._google_cell_price(cell, TODAY), msg=cell)
+
+    def test_tier_labels_survive_tag_stripping_and_give_the_base_price(self):
+        cell = refresh._clean_google_cell(
+            "$2.00, prompts <= 200k tokens<br>$4.00, prompts > 200k tokens"
+        )
+        self.assertEqual(
+            cell, "$2.00, prompts <= 200k tokens $4.00, prompts > 200k tokens"
+        )
+        self.assertEqual(refresh._google_cell_price(cell, TODAY), 2.0)
+
+    def test_any_non_text_output_amount_drops_the_model(self):
+        rows = (
+            "<tr><td>Input price</td><td>$0.25 (text / image / video) $0.50 (audio)</td></tr>"
+            "<tr><td>Output price</td><td>{}</td></tr>"
+        )
+        for output in (
+            "$2.00 (text) $12.00 (audio)",
+            "$9.00 (text) $17.50 (video, audio included)*",
+            "$20.00 (audio)",
+        ):
+            self.assertEqual(
+                refresh._google_table_prices(rows.format(output), TODAY), {}, msg=output
+            )
+        self.assertEqual(
+            refresh._google_table_prices(rows.format("$3 (text and thinking)"), TODAY),
+            {"prompt": 0.25, "completion": 3.0},
+        )
+
+    def test_default_date_is_the_current_utc_day(self):
+        with mock.patch.object(
+            refresh, "utc_now", return_value=datetime(2027, 1, 1, tzinfo=timezone.utc)
+        ):
+            out = refresh.normalise_google_pricing(self.md)
+        self.assertEqual(out["google/gemini-test-pro"]["pricing"]["prompt"], 2.5)
 
     def test_name_segments_strip_anchor_links_and_emoji(self):
         self.assertEqual(

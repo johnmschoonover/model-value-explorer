@@ -59,8 +59,8 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -107,10 +107,17 @@ GO_NON_TOKEN_UNITS = ("/min", "/sec", "per minute", "per second", "per hour")
 # Multimodal input labels like "$0.25 (text / image / video)" are plain token prices and must
 # NOT be disqualified — hence this narrow pattern rather than a bare "image" substring test.
 GO_IMAGE_UNIT_RE = re.compile(r"\(images\)|per\s+[\d.,]*\s*\w*\s*images?\b", re.I)
+# "through D" includes D, "starting D" begins on D; the date group is empty when unreadable.
+GO_DATE_PHRASE = r"\b(through|starting)\b(?:\s+([A-Za-z]+ \d{1,2}, \d{4})\b)?"
+GO_DATE_RE = re.compile(GO_DATE_PHRASE, re.I)
+GO_MEDIA_LABEL_RE = re.compile(r"\([^)]*\b(?:audio|video|images?)\b[^)]*\)", re.I)
 # Cache cells append the storage rate ("$1.00 / 1,000,000 tokens per hour (storage price)")
-# to the cache-read price; the storage clause is stripped before the cell is read.
+# to the cache-read price; the storage clause and its own date phrase are stripped before the
+# cell is read.
 GO_STORAGE_CLAUSE_RE = re.compile(
-    r"\$[0-9.,]+\s*/\s*1,000,000 tokens per hour( \(storage price\))?", re.I
+    r"\$[0-9.,]+\s*/\s*1,000,000 tokens per hour(?: \(storage price\))?"
+    rf"(?:\s*{GO_DATE_PHRASE}\.?)?",
+    re.I,
 )
 
 AA_SITEMAP_URL = "https://artificialanalysis.ai/sitemap.xml"
@@ -311,18 +318,28 @@ def normalise_openrouter(models: list) -> dict[str, dict]:
 
 
 def _clean_google_cell(cell: str) -> str:
-    text = re.sub(r"<[^>]+>", " ", cell)
+    # Only real tags: tier labels carry a literal "<= 200k".
+    text = re.sub(r"</?[A-Za-z][^>]*>", " ", cell)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
-def _google_cell_price(cell: str) -> float | None:
+def _google_in_effect(clause: str, today: date) -> bool:
+    """Whether every date phrase in ``clause`` covers ``today``; ValueError if unreadable."""
+    for phrase in GO_DATE_RE.finditer(clause):
+        day = datetime.strptime(phrase.group(2) or "", "%B %d, %Y").date()
+        if today > day if phrase.group(1).lower() == "through" else today < day:
+            return False
+    return True
+
+
+def _google_cell_price(cell: str, today: date) -> float | None:
     """Paid-tier cell -> USD per 1M tokens (published in that unit already).
 
     None when the cell is not a plain token price: "Not available" / "Free of charge" are
     absence, never zero; minute/second/hour or per-image billing describes audio, live, image
-    or storage prices. A dated list ("$0.75 through December 31, 2026. $1.50 starting January
-    1, 2027.") takes the first amount — the rate in effect today; the next refresh after a
-    switchover date sees the new one.
+    or storage prices. Otherwise the first amount in effect on ``today``, judged by the date
+    phrase following it; None when none is, or a date cannot be read. Tiered cells
+    ("$2.00, prompts <= 200k tokens $4.00, prompts > 200k") give the base (<= 200k) price.
     """
     if not cell or cell.lower().startswith(("not available", "free of charge")):
         return None
@@ -331,8 +348,17 @@ def _google_cell_price(cell: str) -> float | None:
         return None
     if GO_IMAGE_UNIT_RE.search(cell):
         return None
-    found = GO_PRICE_RE.search(cell)
-    return float(found.group(1).replace(",", "")) if found else None
+    amounts = list(GO_PRICE_RE.finditer(cell))
+    if not amounts or GO_DATE_RE.search(cell[: amounts[0].start()]):
+        return None
+    ends = [m.start() for m in amounts[1:]] + [len(cell)]
+    try:
+        for amount, end in zip(amounts, ends):
+            if _google_in_effect(cell[amount.end() : end], today):
+                return float(amount.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    return None
 
 
 def _google_name_segments(title: str) -> list[str]:
@@ -345,8 +371,11 @@ def _google_name_segments(title: str) -> list[str]:
     ]
 
 
-def _google_table_prices(table: str) -> dict[str, float]:
-    """Standard-tier table -> {prompt, completion, input_cache_read}; absent fields omitted."""
+def _google_table_prices(table: str, today: date) -> dict[str, float]:
+    """Standard-tier table -> {prompt, completion, input_cache_read}; absent fields omitted.
+
+    Empty when any output is billed as audio, video or images.
+    """
     prices: dict[str, float] = {}
     for row in GO_ROW_RE.findall(table):
         cells = [_clean_google_cell(c) for c in GO_CELL_RE.findall(row)]
@@ -356,27 +385,33 @@ def _google_table_prices(table: str) -> dict[str, float]:
         if label.startswith("Input price"):
             field = "prompt"
         elif label.startswith("Output price"):
+            if GO_MEDIA_LABEL_RE.search(paid):
+                return {}
             field = "completion"
         elif label.startswith("Context caching"):
             field = "input_cache_read"
         else:
             continue
-        value = _google_cell_price(paid)
+        value = _google_cell_price(paid, today)
         if value is not None:
             prices.setdefault(field, value)
     return prices
 
 
-def normalise_google_pricing(markdown: str) -> dict[str, dict]:
+def normalise_google_pricing(
+    markdown: str, today: date | None = None
+) -> dict[str, dict]:
     """Google AI Studio pricing markdown -> {google/<id>: {name, pricing{...}}}.
 
     Each model-id link takes the first price table that follows it: sections with one table
     per model pair 1:1, while shared-pricing sections (several ids above one table) hand every
     id the same table. A model is kept only when its table carries plain USD-per-1M Input and
-    Output prices; audio, live, image-generation, embedding and music sections are priced in
-    minutes, seconds or images and drop out rather than being mis-scaled. Names zip with
+    Output prices and its output is billed purely as text tokens; audio, live, TTS, image or
+    video generation, embedding and music sections drop out rather than being mis-scaled.
+    Dated prices resolve against ``today`` (default: the current UTC date). Names zip with
     heading segments when the counts agree.
     """
+    today = today or utc_now().date()
     out: dict[str, dict] = {}
     headings = list(GO_SECTION_RE.finditer(markdown))
     for i, head in enumerate(headings):
@@ -391,7 +426,7 @@ def normalise_google_pricing(markdown: str) -> dict[str, dict]:
             table = next((t for t in tables if t.start() > link.end()), None)
             if table is None:
                 continue  # an id below the last table carries no price of its own
-            prices = _google_table_prices(table.group(0))
+            prices = _google_table_prices(table.group(0), today)
             if "prompt" not in prices or "completion" not in prices:
                 continue
             if len(segments) == len(links):
