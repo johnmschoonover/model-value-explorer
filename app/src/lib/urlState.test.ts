@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_STATE,
+  MAX_EXTRA,
   MAX_PINS,
+  createUrlWriter,
   parseState,
   replaceUrl,
   serializeState,
@@ -32,6 +34,9 @@ describe('parseState', () => {
       sortKey: 'turnCost',
       sortDir: 'asc',
       pinned: ['a/b', 'c/d'],
+      selected: null,
+      jobs: { main: null, fast: null, fallback: null },
+      extra: [],
     });
   });
 
@@ -80,6 +85,20 @@ describe('URL state round-trip', () => {
       pinned: ['openai/gpt-5.5', 'anthropic/claude-x', 'a/b', 'c/d'],
     },
     { ...DEFAULT_STATE, pinned: ['only/one'] },
+    {
+      ...DEFAULT_STATE,
+      providerMode: 'cheapest',
+      selected: 'google/gemini-helium',
+      jobs: {
+        main: { modelId: 'google/gemini-helium', route: 'google' },
+        fast: { modelId: 'deepseek/deepseek-v4.1-flash-1214:batch', route: 'openrouter' },
+        fallback: { modelId: 'qwen/qwen4-max', route: 'custom' },
+      },
+      extra: [
+        { modelId: 'a/b', route: 'nous' },
+        { modelId: 'c/d:tee', route: 'custom' },
+      ],
+    },
   ];
 
   states.forEach((state, i) => {
@@ -103,5 +122,69 @@ describe('replaceUrl', () => {
     expect(params.get('prov')).toBe('all');
     expect(params.get('pin')).toBe('x/y');
     expect(window.location.pathname).toBe('/');
+  });
+});
+describe('jobs and selection in the link', () => {
+  it('writes readable keys and omits empty ones', () => {
+    const empty = new URLSearchParams(serializeState(DEFAULT_STATE));
+    for (const key of ['sel', 'main', 'fast', 'fallback', 'extra']) expect(empty.has(key)).toBe(false);
+    const p = new URLSearchParams(
+      serializeState({
+        ...DEFAULT_STATE,
+        selected: 'a/b',
+        jobs: { ...DEFAULT_STATE.jobs, main: { modelId: 'a/b:tee', route: 'nous' } },
+      }),
+    );
+    expect(p.get('sel')).toBe('a/b');
+    expect(p.get('main')).toBe('nous:a/b:tee');
+  });
+
+  it.each(['', 'a/b', 'bogus:a/b', 'nous:', ':a/b'])('ignores a bad job value %j', (raw) => {
+    expect(parseState(`?main=${encodeURIComponent(raw)}`).jobs.main).toBeNull();
+  });
+
+  it('extra: drops bad and repeated entries and stops at MAX_EXTRA', () => {
+    expect(parseState('?extra=nous:a/b,junk,nous:a/b,custom:a/b').extra).toEqual([
+      { modelId: 'a/b', route: 'nous' },
+      { modelId: 'a/b', route: 'custom' },
+    ]);
+    const many = Array.from({ length: MAX_EXTRA + 5 }, (_, i) => `nous:m/${i}`).join(',');
+    expect(parseState(`?extra=${many}`).extra).toHaveLength(MAX_EXTRA);
+  });
+});
+
+describe('createUrlWriter', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, '', '/');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const budgetInUrl = () => new URLSearchParams(window.location.search).get('budget');
+
+  it('a fast drag writes the URL at most once per 200 ms, ending on the last state', () => {
+    const spy = vi.spyOn(window.history, 'replaceState');
+    const writer = createUrlWriter();
+    for (let i = 1; i <= 100; i++) {
+      writer.schedule({ ...DEFAULT_STATE, budget: i });
+      vi.advanceTimersByTime(10);
+    }
+    vi.advanceTimersByTime(200);
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(budgetInUrl()).toBe('100');
+  });
+
+  it('flush writes the waiting state at once, and only once', () => {
+    const writer = createUrlWriter();
+    writer.schedule({ ...DEFAULT_STATE, budget: 77 });
+    expect(budgetInUrl()).toBeNull();
+    writer.flush();
+    expect(budgetInUrl()).toBe('77');
+    const spy = vi.spyOn(window.history, 'replaceState');
+    writer.flush();
+    vi.advanceTimersByTime(1_000);
+    expect(spy).not.toHaveBeenCalled();
   });
 });

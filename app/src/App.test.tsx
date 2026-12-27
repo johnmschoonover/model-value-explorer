@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { ScatterChart, type ScatterSeries } from './components/ScatterChart';
 import { models } from './lib/data';
@@ -96,8 +96,9 @@ describe('App smoke', () => {
     await user.click(row);
 
     // URL query carries the pin
-    const params = new URLSearchParams(window.location.search);
-    expect(params.get('pin')).toBe(rowId);
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('pin')).toBe(rowId),
+    );
     expect(document.querySelector(`[data-compare-id="${rowId}"]`)).toBeTruthy();
     expect(row.dataset.pinned).toBe('true');
 
@@ -112,6 +113,24 @@ describe('App smoke', () => {
     expect(card.textContent).toContain('Nous Portal');
     expect(card.textContent).toContain('OpenRouter');
     expect(card.textContent).toContain('Google AI Studio');
+  });
+
+  it('Copy link copies the current view even before the delayed URL write', () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Budget (exact value)'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    Reflect.deleteProperty(window.navigator, 'clipboard');
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(new URL(writeText.mock.calls[0][0]).searchParams.get('budget')).toBe('123');
+  });
+
+  it('unmounting writes the waiting URL', () => {
+    const { unmount } = render(<App />);
+    fireEvent.change(screen.getByLabelText('Budget (exact value)'), { target: { value: '45' } });
+    unmount();
+    expect(new URLSearchParams(window.location.search).get('budget')).toBe('45');
   });
 
   it('count text: scored models in single mode, distinct models plus price rows in All mode', async () => {
