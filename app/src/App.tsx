@@ -44,6 +44,7 @@ export default function App() {
 
   const inputs: BudgetInputs = {
     budget: state.budget,
+    turns: state.turns,
     inputTokens: state.inputTokens,
     cacheHitPct: state.cacheHitPct,
     outputTokens: state.outputTokens,

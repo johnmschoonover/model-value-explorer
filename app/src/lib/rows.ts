@@ -106,6 +106,7 @@ export function pipelineRows(
 ): ModelRow[] {
   const rows = buildRows(models, state.providerMode, {
     budget: state.budget,
+    turns: state.turns,
     inputTokens: state.inputTokens,
     cacheHitPct: state.cacheHitPct,
     outputTokens: state.outputTokens,
