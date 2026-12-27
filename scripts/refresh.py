@@ -12,6 +12,7 @@ Usage
     python3 scripts/refresh.py --source aa_index --force   # refetch only that source
     python3 scripts/refresh.py --summary           # only the per-source result summary
     python3 scripts/refresh.py --force --json      # machine-readable summary on stdout
+    python3 scripts/refresh.py --data-dir <dir>    # redirect all writes to an alternate dir
 
 Cache envelope (every file in data/sources/):
     {"fetched_at": ISO-8601, "expires_at": ISO-8601, "count": N, "data": {...}}
@@ -709,7 +710,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def apply_data_dir(data_dir: Path) -> None:
-    """Point every module path at an alternate data directory (used by the tests)."""
+    """Point every module path at an alternate data directory (``--data-dir`` and the tests)."""
     global DATA_DIR, SOURCES_DIR, MODELS_PATH, MANIFEST_PATH, SOURCES, SOURCES_BY_NAME
     DATA_DIR = data_dir
     SOURCES_DIR = DATA_DIR / "sources"
@@ -738,6 +739,10 @@ def print_summary(report: dict, stream=sys.stdout) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.data_dir:
+        # Must happen before SOURCES/SOURCES_BY_NAME are read below, so every
+        # fetch decision, cache write and join output targets the requested dir.
+        apply_data_dir(Path(args.data_dir))
     if args.as_json:
         args.summary = True
         quiet = sys.stderr
