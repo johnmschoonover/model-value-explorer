@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { paretoFrontier, type FrontierPoint } from '../lib/pareto';
 import { formatIndex, formatMoney, formatTurns } from '../lib/format';
+import { laterTwinCounts } from '../lib/overlap';
 import { PROVIDER_LABELS, type ProviderKey } from '../lib/types';
 
 /**
@@ -90,6 +91,11 @@ export function ScatterChart({ series, showPareto, pinnedIds, onPin, title }: Pr
 
   const hasPoints = allCosts.length > 0;
 
+  const twinCounts = useMemo(
+    () => laterTwinCounts(series.map((s) => s.points)),
+    [series],
+  );
+
   function showTip(e: ReactMouseEvent, point: FrontierPoint, provider: ProviderKey, turns: number | null) {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -158,7 +164,7 @@ export function ScatterChart({ series, showPareto, pinnedIds, onPin, title }: Pr
             </text>
           )}
 
-          {series.map((s) => {
+          {series.map((s, si) => {
             const frontier = showPareto ? paretoFrontier(s.points) : [];
             return (
               <g key={s.provider} data-series={s.provider} style={providerColor(s.provider)}>
@@ -174,14 +180,14 @@ export function ScatterChart({ series, showPareto, pinnedIds, onPin, title }: Pr
                       .join(' ')}
                   />
                 )}
-                {s.points.map((p) => {
+                {s.points.map((p, pi) => {
                   const pinned = pinnedIds.includes(p.id);
                   return (
                     <circle
                       key={p.id}
                       cx={xScale(p.turnCost, domain)}
                       cy={yScale(p.aaIndex)}
-                      r={pinned ? 6 : 4}
+                      r={(pinned ? 6 : 4) + 2 * twinCounts[si][pi]}
                       className={`dot${pinned ? ' dot-pinned' : ''}`}
                       data-point-id={p.id}
                       data-provider={s.provider}

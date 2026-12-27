@@ -88,7 +88,9 @@ export function ModelTable(props: Props) {
           />
         </div>
         <p className="table-count" role="status">
-          {rows.length} of {totalScored} scored models
+          {showProvider
+            ? `${new Set(rows.map((r) => r.model.id)).size} of ${totalScored} scored models · ${rows.length} prices`
+            : `${rows.length} of ${totalScored} scored models`}
         </p>
       </div>
 

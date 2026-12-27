@@ -2,10 +2,20 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
+import { ScatterChart, type ScatterSeries } from './components/ScatterChart';
 import { models } from './lib/data';
 import { PROVIDERS } from './lib/types';
 
 const scoredCount = models.filter((m) => m.aa_index !== null).length;
+
+function countText(): string {
+  return document.querySelector('.table-count')?.textContent ?? '';
+}
+
+function dotRadius(provider: string, id: string): number {
+  const dot = document.querySelector(`circle[data-provider="${provider}"][data-point-id="${id}"]`);
+  return Number(dot?.getAttribute('r'));
+}
 
 function rows(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('tbody tr[data-row-id]'));
@@ -104,6 +114,22 @@ describe('App smoke', () => {
     expect(card.textContent).toContain('Google AI Studio');
   });
 
+  it('count text: scored models in single mode, distinct models plus price rows in All mode', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(countText()).toBe(`${rows().length} of ${scoredCount} scored models`);
+
+    await user.click(screen.getByRole('radio', { name: 'All (overlay)' }));
+
+    const match = /^(\d+) of (\d+) scored models · (\d+) prices$/.exec(countText());
+    expect(match).not.toBeNull();
+    const [, distinct, total, prices] = match!.map(Number);
+    expect(total).toBe(scoredCount);
+    expect(distinct).toBeLessThanOrEqual(scoredCount);
+    expect(distinct).toBeLessThanOrEqual(prices);
+    expect(prices).toBe(rows().length);
+  });
+
   it('restores a shared link: budget, provider, floor and pins from the query', () => {
     window.history.replaceState(
       null,
@@ -120,5 +146,31 @@ describe('App smoke', () => {
     );
     // Unknown pin id is ignored gracefully; no crash, no compare card for it
     expect(document.querySelectorAll('.compare-card').length).toBe(0);
+  });
+});
+
+describe('scatter overlap', () => {
+  const shared = { id: 'm1', name: 'Model 1', aaIndex: 50, turnCost: 0.01 };
+  const lone = { id: 'm2', name: 'Model 2', aaIndex: 60, turnCost: 0.02 };
+  const series: ScatterSeries[] = [
+    { provider: 'nous', points: [shared, lone], turnsByPoint: new Map() },
+    { provider: 'google', points: [shared], turnsByPoint: new Map() },
+  ];
+
+  it('draws coincident dots as concentric rings with the earlier series larger', () => {
+    render(<ScatterChart series={series} showPareto={false} pinnedIds={[]} onPin={() => {}} />);
+    expect(dotRadius('nous', 'm1')).toBe(6);
+    expect(dotRadius('google', 'm1')).toBe(4);
+  });
+
+  it('leaves a dot without a coincident twin at the base radius', () => {
+    render(<ScatterChart series={series} showPareto={false} pinnedIds={[]} onPin={() => {}} />);
+    expect(dotRadius('nous', 'm2')).toBe(4);
+  });
+
+  it('adds the ring offset on top of the pinned radius', () => {
+    render(<ScatterChart series={series} showPareto={false} pinnedIds={['m1']} onPin={() => {}} />);
+    expect(dotRadius('nous', 'm1')).toBe(8);
+    expect(dotRadius('google', 'm1')).toBe(6);
   });
 });

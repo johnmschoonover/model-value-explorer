@@ -54,7 +54,7 @@ export interface BudgetInputs {
 
 // The provider registry. Adding a provider (mirroring scripts/refresh.py's SourceSpec):
 // add the key to ProviderKey/SourceKey, one entry each here, and one colour token
-// (--<key>) plus its .dot-*/.swatch-* rules in styles.css. Everything else derives.
+// (--<key>) in both the light and dark blocks of styles.css. Everything else derives.
 export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   nous: 'Nous Portal',
   openrouter: 'OpenRouter',
