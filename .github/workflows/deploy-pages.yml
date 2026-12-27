@@ -1,0 +1,54 @@
+name: Deploy to Cloudflare Pages
+
+# Inert until the CLOUDFLARE_API_TOKEN repository secret is configured
+# (Settings → Secrets and variables → Actions). Without the secret every
+# step is skipped and this workflow is a no-op. The token itself never
+# lives in this repo — only as an Actions secret.
+#
+# The preferred path is the Cloudflare dashboard's Git integration (see
+# README, "Deploying to Cloudflare Pages"); this workflow is the CI-side
+# alternative that runs `wrangler pages deploy` from the built app/dist.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy (app/dist)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for CLOUDFLARE_API_TOKEN secret
+        id: gate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::CLOUDFLARE_API_TOKEN is not configured — skipping deploy.'
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.enabled == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build (npm ci && npm run build, in app/)
+        if: steps.gate.outputs.enabled == 'true'
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+      - name: Deploy app/dist to Cloudflare Pages
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler pages deploy app/dist --project-name model-value-explorer --branch main
