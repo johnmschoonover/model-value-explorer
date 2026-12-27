@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Refresh Model Value Explorer's static data: Nous Portal + OpenRouter pricing + AA index.
+"""Refresh Model Value Explorer's static data: per-provider pricing + AA index.
 
-Three public/authenticated sources are fetched, cached individually under ``data/sources/``
-with their own TTL, then joined into ``data/models.json`` + ``data/manifest.json``. The web app
-(MVE-02) never calls the network; it reads only the JSON baked here.
+Pricing sources (Nous Portal, OpenRouter, Google AI Studio) and the capability source
+(Artificial Analysis) are fetched, cached individually under ``data/sources/`` with their own
+TTL, then joined into ``data/models.json`` + ``data/manifest.json``. The web app (MVE-02) never
+calls the network; it reads only the JSON baked here.
+
+Adding a pricing provider means adding one ``SourceSpec`` (role "pricing"), one fetcher in
+``FETCHERS`` and one normaliser in ``NORMALISERS`` — the join, manifest and summary pick it up
+from the registry. Front end counterpart: ``app/src/lib/types.ts`` (key, label, provider list)
+and one colour token in ``app/src/styles.css``.
 
 Usage
     python3 scripts/refresh.py                     # refresh anything past its TTL
-    python3 scripts/refresh.py --force             # refetch all three sources
+    python3 scripts/refresh.py --force             # refetch every source
     python3 scripts/refresh.py --source aa_index   # consider one source (TTL still honoured)
     python3 scripts/refresh.py --source aa_index --force   # refetch only that source
     python3 scripts/refresh.py --summary           # only the per-source result summary
@@ -19,8 +25,9 @@ Cache envelope (every file in data/sources/):
 
 Units — READ THIS BEFORE RENDERING PRICES
     Every numeric price in data/models.json and data/sources/*.json is normalised to
-    **USD per 1,000,000 tokens** (float). Both upstreams publish USD-per-token decimal
-    strings; they are multiplied by 1e6 here so the front end can compute
+    **USD per 1,000,000 tokens** (float). Nous and OpenRouter publish USD-per-token decimal
+    strings; they are multiplied by 1e6 here. Google AI Studio already publishes USD-per-1M
+    figures ("$4.00"), which are parsed as-is. The front end can compute
     ``tokens / 1e6 * price`` directly. ``manifest.json["pricing_unit"]`` repeats this.
 
 Absent is not zero
@@ -45,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import html
 import json
 import os
 import re
@@ -69,7 +77,9 @@ PER_TOKEN_TO_PER_MILLION = 1_000_000
 # Upstream field names, kept identical across both providers so the join is symmetric.
 PRICE_FIELDS = ("prompt", "completion", "input_cache_read", "input_cache_write")
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) model-value-explorer/0.1 (static data build)"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) model-value-explorer/0.1 (static data build)"
+)
 HTTP_TIMEOUT = 45
 
 # Where the Nous Portal catalog comes from on a Hermes host. The credential itself is resolved
@@ -77,6 +87,31 @@ HTTP_TIMEOUT = 45
 HERMES_AGENT_DIR = os.path.expanduser("~/.hermes/hermes-agent")
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
+
+# Google AI Studio serves its pricing docs as raw markdown; the HTML price tables live inside it.
+GOOGLE_PRICING_URL = "https://aistudio.google.com/docs/pricing.md"
+# Model ids are namespaced like every other provider's, so a model also sold on OpenRouter
+# merges into one canonical record with prices from both.
+GOOGLE_ID_PREFIX = "google/"
+GO_SECTION_RE = re.compile(r"(?m)^## (.*)$")
+# Backticked model id linking to the model card, e.g. [`gemini-4-carbon`](/docs/models/...)
+GO_MODEL_LINK_RE = re.compile(r"\[`([^`]+)`\]\(/docs/models/[^)]+\)")
+GO_TABLE_RE = re.compile(r"<table.*?</table>", re.S)
+GO_ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S)
+GO_CELL_RE = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>", re.S)
+GO_PRICE_RE = re.compile(r"\$([0-9][0-9,]*(?:\.[0-9]+)?)")
+# Cells billing in minutes/seconds/hours describe audio, live or cache-storage prices; their
+# numbers do not mean USD per 1M tokens and must never be read as if they did.
+GO_NON_TOKEN_UNITS = ("/min", "/sec", "per minute", "per second", "per hour")
+# Per-image billing ("$30.00 (images)", "$0.067 per 1K image") marks image-generation models.
+# Multimodal input labels like "$0.25 (text / image / video)" are plain token prices and must
+# NOT be disqualified — hence this narrow pattern rather than a bare "image" substring test.
+GO_IMAGE_UNIT_RE = re.compile(r"\(images\)|per\s+[\d.,]*\s*\w*\s*images?\b", re.I)
+# Cache cells append the storage rate ("$1.00 / 1,000,000 tokens per hour (storage price)")
+# to the cache-read price; the storage clause is stripped before the cell is read.
+GO_STORAGE_CLAUSE_RE = re.compile(
+    r"\$[0-9.,]+\s*/\s*1,000,000 tokens per hour( \(storage price\))?", re.I
+)
 
 AA_SITEMAP_URL = "https://artificialanalysis.ai/sitemap.xml"
 AA_MODEL_URL = "https://artificialanalysis.ai/models/{slug}"
@@ -103,10 +138,9 @@ AA_SLUG_MODEL_OVERRIDES = {
 # Portal lists only one `muse-wonder`. Assigning the "full" score would be a guess.
 AA_SLUG_SKIP = frozenset({"muse-wonder-full"})
 
-PROVIDERS = ("nous", "openrouter")
-
 
 # --------------------------------------------------------------------------- sources
+
 
 @dataclass(frozen=True)
 class SourceSpec:
@@ -114,17 +148,38 @@ class SourceSpec:
     ttl_hours: float
     provider: str
     path: Path
+    role: str  # "pricing" -> feeds provider_pricing; "capability" -> attaches to model ids
 
 
 SOURCES: tuple[SourceSpec, ...] = (
-    SourceSpec("nous_pricing", 24.0, "nous", SOURCES_DIR / "nous_pricing.json"),
-    SourceSpec("openrouter_pricing", 24.0, "openrouter", SOURCES_DIR / "openrouter_pricing.json"),
-    SourceSpec("aa_index", 168.0, "aa", SOURCES_DIR / "aa_index.json"),
+    SourceSpec(
+        "nous_pricing", 24.0, "nous", SOURCES_DIR / "nous_pricing.json", "pricing"
+    ),
+    SourceSpec(
+        "openrouter_pricing",
+        24.0,
+        "openrouter",
+        SOURCES_DIR / "openrouter_pricing.json",
+        "pricing",
+    ),
+    SourceSpec(
+        "google_pricing",
+        24.0,
+        "google",
+        SOURCES_DIR / "google_pricing.json",
+        "pricing",
+    ),
+    SourceSpec("aa_index", 168.0, "aa", SOURCES_DIR / "aa_index.json", "capability"),
 )
 SOURCES_BY_NAME = {s.name: s for s in SOURCES}
 
+# The provider list the join and the app iterate — derived, so a new pricing SourceSpec flows
+# through without touching the join.
+PROVIDERS: tuple[str, ...] = tuple(s.provider for s in SOURCES if s.role == "pricing")
+
 
 # --------------------------------------------------------------------------- time
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(microsecond=0)
@@ -154,7 +209,9 @@ def parse_timestamp(value: object) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
-def source_is_fresh(envelope: object, ttl_hours: float, now: datetime | None = None) -> bool:
+def source_is_fresh(
+    envelope: object, ttl_hours: float, now: datetime | None = None
+) -> bool:
     """True when a cached envelope may be reused (its TTL has not elapsed).
 
     ``expires_at`` wins when present and parseable; otherwise the age is measured against
@@ -175,6 +232,7 @@ def source_is_fresh(envelope: object, ttl_hours: float, now: datetime | None = N
 
 # --------------------------------------------------------------------------- pricing
 
+
 def per_million_price(raw: object) -> float | None:
     """USD-per-token decimal string -> USD-per-1M-tokens float; None when unusable."""
     if raw is None or isinstance(raw, bool):
@@ -191,7 +249,9 @@ def per_million_price(raw: object) -> float | None:
     return round(float(value * PER_TOKEN_TO_PER_MILLION), 10)
 
 
-def clean_pricing(raw: object, fields: tuple[str, ...] = PRICE_FIELDS) -> dict[str, float]:
+def clean_pricing(
+    raw: object, fields: tuple[str, ...] = PRICE_FIELDS
+) -> dict[str, float]:
     """Keep only known price fields, converted to $/1M. Absent upstream key -> absent here."""
     out: dict[str, float] = {}
     if not isinstance(raw, dict):
@@ -231,7 +291,11 @@ def normalise_openrouter(models: list) -> dict[str, dict]:
         if prices:
             record["pricing"] = prices
         context = entry.get("context_length")
-        if isinstance(context, (int, float)) and not isinstance(context, bool) and context > 0:
+        if (
+            isinstance(context, (int, float))
+            and not isinstance(context, bool)
+            and context > 0
+        ):
             record["context_window"] = int(context)
         arch = entry.get("architecture")
         if isinstance(arch, dict):
@@ -243,6 +307,101 @@ def normalise_openrouter(models: list) -> dict[str, dict]:
             if modalities:
                 record["modalities"] = sorted(modalities)
         out[model_id] = record
+    return out
+
+
+def _clean_google_cell(cell: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", cell)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _google_cell_price(cell: str) -> float | None:
+    """Paid-tier cell -> USD per 1M tokens (published in that unit already).
+
+    None when the cell is not a plain token price: "Not available" / "Free of charge" are
+    absence, never zero; minute/second/hour or per-image billing describes audio, live, image
+    or storage prices. A dated list ("$0.75 through December 31, 2026. $1.50 starting January
+    1, 2027.") takes the first amount — the rate in effect today; the next refresh after a
+    switchover date sees the new one.
+    """
+    if not cell or cell.lower().startswith(("not available", "free of charge")):
+        return None
+    cell = GO_STORAGE_CLAUSE_RE.sub("", cell)
+    if any(unit in cell.lower() for unit in GO_NON_TOKEN_UNITS):
+        return None
+    if GO_IMAGE_UNIT_RE.search(cell):
+        return None
+    found = GO_PRICE_RE.search(cell)
+    return float(found.group(1).replace(",", "")) if found else None
+
+
+def _google_name_segments(title: str) -> list[str]:
+    """Section heading -> model name(s): anchor, markdown links and emoji removed."""
+    title = re.sub(r"\{#[^}]*\}", "", title)
+    title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title)
+    title = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", title)
+    return [
+        p.strip() for p in re.split(r",\s*(?:and\s+)?|\s+and\s+", title) if p.strip()
+    ]
+
+
+def _google_table_prices(table: str) -> dict[str, float]:
+    """Standard-tier table -> {prompt, completion, input_cache_read}; absent fields omitted."""
+    prices: dict[str, float] = {}
+    for row in GO_ROW_RE.findall(table):
+        cells = [_clean_google_cell(c) for c in GO_CELL_RE.findall(row)]
+        if len(cells) < 2:
+            continue
+        label, paid = cells[0], cells[-1]
+        if label.startswith("Input price"):
+            field = "prompt"
+        elif label.startswith("Output price"):
+            field = "completion"
+        elif label.startswith("Context caching"):
+            field = "input_cache_read"
+        else:
+            continue
+        value = _google_cell_price(paid)
+        if value is not None:
+            prices.setdefault(field, value)
+    return prices
+
+
+def normalise_google_pricing(markdown: str) -> dict[str, dict]:
+    """Google AI Studio pricing markdown -> {google/<id>: {name, pricing{...}}}.
+
+    Each model-id link takes the first price table that follows it: sections with one table
+    per model pair 1:1, while shared-pricing sections (several ids above one table) hand every
+    id the same table. A model is kept only when its table carries plain USD-per-1M Input and
+    Output prices; audio, live, image-generation, embedding and music sections are priced in
+    minutes, seconds or images and drop out rather than being mis-scaled. Names zip with
+    heading segments when the counts agree.
+    """
+    out: dict[str, dict] = {}
+    headings = list(GO_SECTION_RE.finditer(markdown))
+    for i, head in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(markdown)
+        body = markdown[head.end() : end]
+        links = list(GO_MODEL_LINK_RE.finditer(body))
+        tables = list(GO_TABLE_RE.finditer(body))
+        if not links or not tables:
+            continue
+        segments = _google_name_segments(head.group(1))
+        for pos, link in enumerate(links):
+            table = next((t for t in tables if t.start() > link.end()), None)
+            if table is None:
+                continue  # an id below the last table carries no price of its own
+            prices = _google_table_prices(table.group(0))
+            if "prompt" not in prices or "completion" not in prices:
+                continue
+            if len(segments) == len(links):
+                name = segments[pos]
+            else:
+                name = segments[0] if segments else link.group(1)
+            out[GOOGLE_ID_PREFIX + link.group(1)] = {
+                "name": name,
+                "pricing": prices,
+            }
     return out
 
 
@@ -267,14 +426,18 @@ def normalise_aa(entries: dict) -> dict[str, dict]:
 NORMALISERS = {
     "nous_pricing": normalise_nous,
     "openrouter_pricing": normalise_openrouter,
+    "google_pricing": normalise_google_pricing,
     "aa_index": normalise_aa,
 }
 
 
 # --------------------------------------------------------------------------- http
 
+
 def http_get_text(url: str, timeout: float = HTTP_TIMEOUT) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    request = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"}
+    )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         charset = response.headers.get_content_charset() or "utf-8"
         return response.read().decode(charset, "replace")
@@ -282,13 +445,16 @@ def http_get_text(url: str, timeout: float = HTTP_TIMEOUT) -> str:
 
 # --------------------------------------------------------------------------- fetchers
 
+
 def fetch_nous(force: bool) -> dict:
     """Nous Portal catalog via the local hermes_cli package.
 
     Raises RuntimeError on a non-Hermes machine so the caller keeps the committed snapshot.
     """
     if not os.path.isdir(HERMES_AGENT_DIR):
-        raise RuntimeError(f"hermes-agent package directory not found at {HERMES_AGENT_DIR}")
+        raise RuntimeError(
+            f"hermes-agent package directory not found at {HERMES_AGENT_DIR}"
+        )
     if HERMES_AGENT_DIR not in sys.path:
         sys.path.insert(0, HERMES_AGENT_DIR)
     try:
@@ -302,7 +468,9 @@ def fetch_nous(force: bool) -> dict:
     try:
         api_key, base_url = _resolve_nous_pricing_credentials()
     except Exception as exc:  # credential store unreadable
-        raise RuntimeError(f"nous credential resolution failed: {type(exc).__name__}: {exc}") from exc
+        raise RuntimeError(
+            f"nous credential resolution failed: {type(exc).__name__}: {exc}"
+        ) from exc
     if not api_key:
         # Presence only — the key value is never printed, logged or stored.
         raise RuntimeError("no nous API key in the local hermes auth store")
@@ -311,7 +479,10 @@ def fetch_nous(force: bool) -> dict:
     if not isinstance(pricing, dict) or not pricing:
         raise RuntimeError("nous catalog read returned no models")
     log = sys.stderr
-    print(f"    nous credential: present (auth store), endpoint host={_host(base_url)}", file=log)
+    print(
+        f"    nous credential: present (auth store), endpoint host={_host(base_url)}",
+        file=log,
+    )
     return pricing
 
 
@@ -327,6 +498,16 @@ def fetch_openrouter(force: bool) -> list:
     if not isinstance(models, list) or not models:
         raise RuntimeError("openrouter response had no model list")
     return models
+
+
+def fetch_google_pricing(force: bool) -> str:
+    """Google AI Studio pricing docs, served as raw markdown (public, no auth)."""
+    text = http_get_text(GOOGLE_PRICING_URL)
+    if "## " not in text or "<table" not in text:
+        raise RuntimeError(
+            "google pricing payload did not look like the pricing markdown"
+        )
+    return text
 
 
 def discover_aa_slugs() -> list[str]:
@@ -405,7 +586,7 @@ def parse_aa_page(html: str, slug: str) -> dict:
     release_date = None
     for match in re.finditer(re.escape(needle), text):
         after = match.end()
-        if AA_SLUG_TOKEN_RE.match(text[after:after + 1]):
+        if AA_SLUG_TOKEN_RE.match(text[after : after + 1]):
             continue  # `dbrx` must not match inside `dbrx-2`
         span = _enclosing_object(text, match.start())
         if span is None:
@@ -441,8 +622,10 @@ def parse_aa_page(html: str, slug: str) -> dict:
 def fetch_aa(force: bool) -> dict:
     """Scrape every AA model page for its intelligence index."""
     slugs = discover_aa_slugs()
-    print(f"    AA sitemap yielded {len(slugs)} model slugs; fetching with {AA_WORKERS} workers",
-          file=sys.stderr)
+    print(
+        f"    AA sitemap yielded {len(slugs)} model slugs; fetching with {AA_WORKERS} workers",
+        file=sys.stderr,
+    )
     entries: dict[str, dict] = {}
     failures: list[str] = []
 
@@ -451,8 +634,14 @@ def fetch_aa(force: bool) -> dict:
         last_error = "unknown"
         for attempt in range(AA_RETRIES):
             try:
-                return slug, parse_aa_page(http_get_text(url, timeout=AA_TIMEOUT), slug), ""
-            except LookupError as exc:  # page simply has no entry for itself; nothing to retry
+                return (
+                    slug,
+                    parse_aa_page(http_get_text(url, timeout=AA_TIMEOUT), slug),
+                    "",
+                )
+            except (
+                LookupError
+            ) as exc:  # page simply has no entry for itself; nothing to retry
                 return slug, None, str(exc)
             except Exception as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
@@ -465,8 +654,10 @@ def fetch_aa(force: bool) -> dict:
             else:
                 failures.append(f"{slug}: {error}")
     if failures:
-        print(f"    AA: {len(failures)} page(s) yielded no index "
-              f"(first: {failures[0]})", file=sys.stderr)
+        print(
+            f"    AA: {len(failures)} page(s) yielded no index (first: {failures[0]})",
+            file=sys.stderr,
+        )
     if not entries:
         raise RuntimeError("no AA model page produced a release entry")
     return entries
@@ -475,11 +666,13 @@ def fetch_aa(force: bool) -> dict:
 FETCHERS = {
     "nous_pricing": fetch_nous,
     "openrouter_pricing": fetch_openrouter,
+    "google_pricing": fetch_google_pricing,
     "aa_index": fetch_aa,
 }
 
 
 # --------------------------------------------------------------------------- cache files
+
 
 def read_json(path: Path) -> object | None:
     try:
@@ -493,8 +686,14 @@ def read_json(path: Path) -> object | None:
 def write_json(path: Path, payload: object) -> None:
     """Atomic write: temp file in the destination directory, then os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = NamedTemporaryFile("w", encoding="utf-8", dir=str(path.parent),
-                              prefix=f".{path.name}.", suffix=".tmp", delete=False)
+    temp = NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=str(path.parent),
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        delete=False,
+    )
     try:
         with temp:
             json.dump(payload, temp.file, ensure_ascii=False, indent=1, sort_keys=True)
@@ -527,9 +726,15 @@ def display_path(path: Path) -> str:
 def refresh_source(spec: SourceSpec, force: bool, now: datetime) -> dict:
     """Fetch (or skip) one source; always leaves a usable envelope on disk. Returns its record."""
     existing = load_source(spec)
-    record: dict = {"action": "", "count": 0, "fetched_at": None, "expires_at": None,
-                    "ttl_hours": spec.ttl_hours, "path": display_path(spec.path),
-                    "error": None}
+    record: dict = {
+        "action": "",
+        "count": 0,
+        "fetched_at": None,
+        "expires_at": None,
+        "ttl_hours": spec.ttl_hours,
+        "path": display_path(spec.path),
+        "error": None,
+    }
 
     if not force and source_is_fresh(existing, spec.ttl_hours, now):
         record["action"] = "skipped"
@@ -556,8 +761,15 @@ def refresh_source(spec: SourceSpec, force: bool, now: datetime) -> dict:
         return record
 
     expires = now + timedelta(hours=spec.ttl_hours)
-    write_json(spec.path, {"fetched_at": iso(now), "expires_at": iso(expires),
-                           "count": len(data), "data": data})
+    write_json(
+        spec.path,
+        {
+            "fetched_at": iso(now),
+            "expires_at": iso(expires),
+            "count": len(data),
+            "data": data,
+        },
+    )
     record["action"] = "refreshed"
     record["count"] = len(data)
     record["fetched_at"] = iso(now)
@@ -566,6 +778,7 @@ def refresh_source(spec: SourceSpec, force: bool, now: datetime) -> dict:
 
 
 # --------------------------------------------------------------------------- join
+
 
 def normalise_key(text: object) -> str:
     """Lowercase, strip everything that is not alphanumeric — the AA slug <-> model id key."""
@@ -577,37 +790,55 @@ def model_part(model_id: str) -> str:
 
 
 def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
-    """Join the three cached sources into the app-facing record list.
+    """Join every cached source into the app-facing record list.
 
-    Canonical id space = Nous ids ∪ OpenRouter ids. AA attaches to those ids through the
-    overrides table and normalised slug matching; AA-only slugs are not invented into records.
+    Canonical id space = union of the pricing providers' ids (driven by the SOURCES registry,
+    so adding a provider is a registry edit). AA attaches to those ids through the overrides
+    table and normalised slug matching; AA-only slugs are not invented into records.
     """
-    diagnostics: dict = {"aa_slugs": 0, "aa_numeric": 0, "aa_matched_slugs": 0,
-                         "aa_skipped_slugs": sorted(AA_SLUG_SKIP),
-                         "aa_override_hits": [], "aa_collisions": []}
+    diagnostics: dict = {
+        "aa_slugs": 0,
+        "aa_numeric": 0,
+        "aa_matched_slugs": 0,
+        "aa_skipped_slugs": sorted(AA_SLUG_SKIP),
+        "aa_override_hits": [],
+        "aa_collisions": [],
+    }
 
     provider_data: dict[str, dict] = {}
     for spec in SOURCES:
         envelope = sources.get(spec.name)
-        provider_data[spec.provider] = (envelope or {}).get("data") if envelope else None
+        provider_data[spec.provider] = (
+            (envelope or {}).get("data") if envelope else None
+        )
 
-    nous = provider_data["nous"] or {}
-    openrouter = provider_data["openrouter"] or {}
-    aa = provider_data["aa"] or {}
+    tables: dict[str, dict] = {
+        spec.provider: (provider_data.get(spec.provider) or {})
+        for spec in SOURCES
+        if spec.role == "pricing"
+    }
+    aa = provider_data.get("aa") or {}
 
     diagnostics["aa_slugs"] = len(aa)
-    diagnostics["aa_numeric"] = sum(1 for v in aa.values()
-                                    if isinstance(v, dict) and v.get("intelligence_index") is not None)
+    diagnostics["aa_numeric"] = sum(
+        1
+        for v in aa.values()
+        if isinstance(v, dict) and v.get("intelligence_index") is not None
+    )
 
-    ids_by_provider: dict[str, set[str]] = {"nous": {k for k in nous if isinstance(k, str)},
-                                           "openrouter": {k for k in openrouter if isinstance(k, str)}}
-    canonical_ids = ids_by_provider["nous"] | ids_by_provider["openrouter"]
+    ids_by_provider: dict[str, set[str]] = {
+        provider: {k for k in table if isinstance(k, str)}
+        for provider, table in tables.items()
+    }
+    canonical_ids = set().union(*ids_by_provider.values()) if ids_by_provider else set()
 
     # canonical id -> aa index
     index_by_id: dict[str, float] = {}
     id_by_norm_key: dict[str, list[str]] = {}
     for model_id in canonical_ids:
-        id_by_norm_key.setdefault(normalise_key(model_part(model_id)), []).append(model_id)
+        id_by_norm_key.setdefault(normalise_key(model_part(model_id)), []).append(
+            model_id
+        )
 
     for slug, entry in sorted(aa.items()):
         if not isinstance(entry, dict) or slug in AA_SLUG_SKIP:
@@ -628,46 +859,62 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
             continue
         diagnostics["aa_matched_slugs"] += 1
         if len(candidates) > 1:
-            diagnostics["aa_collisions"].append({"slug": slug, "ids": sorted(candidates)})
+            diagnostics["aa_collisions"].append(
+                {"slug": slug, "ids": sorted(candidates)}
+            )
         for model_id in candidates:
             index_by_id[model_id] = index
+
+    def published(entries: list[dict], field: str) -> object:
+        """Descriptive fields: first provider (in PROVIDERS order) that publishes one wins;
+        e.g. Nous Portal publishes no context window, so that comes from OpenRouter."""
+        for entry in entries:
+            value = entry.get(field)
+            if value:
+                return value
+        return None
 
     records = []
     for model_id in sorted(canonical_ids):
         pricing: dict[str, dict | None] = {}
-        for provider, table in (("nous", nous), ("openrouter", openrouter)):
+        entries: list[dict] = []
+        for provider, table in tables.items():
             entry = table.get(model_id)
-            prices = entry.get("pricing") if isinstance(entry, dict) else None
-            pricing[provider] = prices or None
-        nous_entry = nous.get(model_id) if isinstance(nous.get(model_id), dict) else {}
-        or_entry = openrouter.get(model_id) if isinstance(openrouter.get(model_id), dict) else {}
-        # Nous Portal publishes no context window or modality list, so those come from
-        # OpenRouter when a model is present on both; either way absent stays null.
-        name = nous_entry.get("name") or or_entry.get("name") or model_id
-        context = nous_entry.get("context_window") or or_entry.get("context_window") or None
-        modalities = nous_entry.get("modalities") or or_entry.get("modalities") or None
-        records.append({
-            "id": model_id,
-            "name": name,
-            "provider_pricing": pricing,
-            "aa_index": index_by_id.get(model_id),
-            "context_window": context,
-            "modalities": modalities,
-        })
+            entry = entry if isinstance(entry, dict) else {}
+            entries.append(entry)
+            pricing[provider] = entry.get("pricing") or None
 
-    diagnostics["ids"] = {
-        "nous": len(ids_by_provider["nous"]),
-        "openrouter": len(ids_by_provider["openrouter"]),
-        "canonical": len(records),
-        "with_nous_pricing": sum(1 for r in records if r["provider_pricing"]["nous"]),
-        "with_openrouter_pricing": sum(1 for r in records if r["provider_pricing"]["openrouter"]),
-        "with_numeric_aa": sum(1 for r in records if r["aa_index"] is not None),
-    }
+        records.append(
+            {
+                "id": model_id,
+                "name": published(entries, "name") or model_id,
+                "provider_pricing": pricing,
+                "aa_index": index_by_id.get(model_id),
+                "context_window": published(entries, "context_window") or None,
+                "modalities": published(entries, "modalities") or None,
+            }
+        )
+
+    diagnostics["ids"] = (
+        {provider: len(ids) for provider, ids in ids_by_provider.items()}
+        | {"canonical": len(records)}
+        | {
+            f"with_{provider}_pricing": sum(
+                1 for r in records if r["provider_pricing"][provider]
+            )
+            for provider in tables
+        }
+        | {"with_numeric_aa": sum(1 for r in records if r["aa_index"] is not None)}
+    )
     return records, diagnostics
 
 
-def build_manifest(sources: dict[str, dict | None], records: list[dict],
-                   diagnostics: dict, now: datetime) -> dict:
+def build_manifest(
+    sources: dict[str, dict | None],
+    records: list[dict],
+    diagnostics: dict,
+    now: datetime,
+) -> dict:
     manifest_sources = {}
     for spec in SOURCES:
         envelope = sources.get(spec.name)
@@ -677,9 +924,13 @@ def build_manifest(sources: dict[str, dict | None], records: list[dict],
             "expires_at": (envelope or {}).get("expires_at"),
             "count": int((envelope or {}).get("count") or 0),
             "ttl_hours": spec.ttl_hours,
-            "status": "missing" if envelope is None else ("fresh" if source_is_fresh(envelope, spec.ttl_hours, now) else "stale"),
+            "status": "missing"
+            if envelope is None
+            else (
+                "fresh" if source_is_fresh(envelope, spec.ttl_hours, now) else "stale"
+            ),
         }
-        if spec.name == "aa_index" and isinstance(data, dict):
+        if spec.role == "capability" and isinstance(data, dict):
             entry["with_numeric_index"] = diagnostics["aa_numeric"]
         manifest_sources[spec.name] = entry
     return {
@@ -692,20 +943,42 @@ def build_manifest(sources: dict[str, dict | None], records: list[dict],
 
 # --------------------------------------------------------------------------- cli
 
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="refresh.py", description=__doc__.splitlines()[0],
-        epilog="Sources: " + ", ".join(SOURCES_BY_NAME))
-    parser.add_argument("--force", action="store_true",
-                        help="refetch, ignoring TTL (with --source: only that source)")
-    parser.add_argument("--source", action="append", metavar="NAME", dest="sources",
-                        choices=sorted(SOURCES_BY_NAME), help="consider one source only (repeatable)")
-    parser.add_argument("--data-dir", metavar="DIR",
-                        help="override the data directory (default: <repo>/data)")
-    parser.add_argument("--summary", action="store_true",
-                        help="print only the per-source refreshed/skipped summary")
-    parser.add_argument("--json", action="store_true", dest="as_json",
-                        help="print the summary as JSON on stdout (progress moves to stderr)")
+        prog="refresh.py",
+        description=__doc__.splitlines()[0],
+        epilog="Sources: " + ", ".join(SOURCES_BY_NAME),
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="refetch, ignoring TTL (with --source: only that source)",
+    )
+    parser.add_argument(
+        "--source",
+        action="append",
+        metavar="NAME",
+        dest="sources",
+        choices=sorted(SOURCES_BY_NAME),
+        help="consider one source only (repeatable)",
+    )
+    parser.add_argument(
+        "--data-dir",
+        metavar="DIR",
+        help="override the data directory (default: <repo>/data)",
+    )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="print only the per-source refreshed/skipped summary",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="print the summary as JSON on stdout (progress moves to stderr)",
+    )
     return parser
 
 
@@ -717,24 +990,35 @@ def apply_data_dir(data_dir: Path) -> None:
     MODELS_PATH = DATA_DIR / "models.json"
     MANIFEST_PATH = DATA_DIR / "manifest.json"
     paths = {s.name: data_dir / "sources" / s.path.name for s in SOURCES}
-    SOURCES = tuple(SourceSpec(s.name, s.ttl_hours, s.provider, paths[s.name]) for s in SOURCES)
+    SOURCES = tuple(
+        SourceSpec(s.name, s.ttl_hours, s.provider, paths[s.name], s.role)
+        for s in SOURCES
+    )
     SOURCES_BY_NAME = {s.name: s for s in SOURCES}
 
 
 def print_summary(report: dict, stream=sys.stdout) -> None:
     print(file=stream)
-    print("source               action              count  fetched_at            expires_at",
-          file=stream)
+    print(
+        "source               action              count  fetched_at            expires_at",
+        file=stream,
+    )
     for name in sorted(report["sources"]):
         rec = report["sources"][name]
-        print(f"{name:<20} {rec['action']:<18} {rec['count']:>5}  "
-              f"{str(rec['fetched_at']):<22} {rec['expires_at']}", file=stream)
+        print(
+            f"{name:<20} {rec['action']:<18} {rec['count']:>5}  "
+            f"{str(rec['fetched_at']):<22} {rec['expires_at']}",
+            file=stream,
+        )
         if rec.get("error"):
             print(f"    error: {rec['error']}", file=stream)
     ids = report["models"]
-    print(f"models.json          {ids['canonical']} ids "
-          f"(nous {ids['with_nous_pricing']}, openrouter {ids['with_openrouter_pricing']}, "
-          f"numeric aa_index {ids['with_numeric_aa']})", file=stream)
+    per_provider = ", ".join(f"{p} {ids[f'with_{p}_pricing']}" for p in PROVIDERS)
+    print(
+        f"models.json          {ids['canonical']} ids "
+        f"({per_provider}, numeric aa_index {ids['with_numeric_aa']})",
+        file=stream,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -748,11 +1032,18 @@ def main(argv: list[str] | None = None) -> int:
         quiet = sys.stderr
     else:
         quiet = sys.stdout if not args.summary else None
-    selected = [SOURCES_BY_NAME[name] for name in args.sources] if args.sources else list(SOURCES)
+    selected = (
+        [SOURCES_BY_NAME[name] for name in args.sources]
+        if args.sources
+        else list(SOURCES)
+    )
     now = utc_now()
 
     if quiet is not None:
-        print(f"refresh: {len(selected)} of {len(SOURCES)} source(s), force={args.force}", file=quiet)
+        print(
+            f"refresh: {len(selected)} of {len(SOURCES)} source(s), force={args.force}",
+            file=quiet,
+        )
 
     records: dict[str, dict] = {}
     for spec in selected:
@@ -767,8 +1058,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sources = {spec.name: load_source(spec) for spec in SOURCES}
     if all(value is None for value in sources.values()):
-        print("refresh: no source has data on disk and every fetch failed; nothing to join",
-              file=sys.stderr)
+        print(
+            "refresh: no source has data on disk and every fetch failed; nothing to join",
+            file=sys.stderr,
+        )
         return 1
 
     models, diagnostics = build_models(sources)
@@ -776,13 +1069,21 @@ def main(argv: list[str] | None = None) -> int:
     manifest = build_manifest(sources, models, diagnostics, now)
     write_json(MANIFEST_PATH, manifest)
     if quiet is not None:
-        print(f"  wrote {display_path(MODELS_PATH)} ({len(models)} records) and "
-              f"{display_path(MANIFEST_PATH)}", file=quiet)
+        print(
+            f"  wrote {display_path(MODELS_PATH)} ({len(models)} records) and "
+            f"{display_path(MANIFEST_PATH)}",
+            file=quiet,
+        )
 
-    report = {"generated_at": manifest["generated_at"], "sources": records,
-              "models": diagnostics["ids"],
-              "files": {"models.json": display_path(MODELS_PATH),
-                        "manifest.json": display_path(MANIFEST_PATH)}}
+    report = {
+        "generated_at": manifest["generated_at"],
+        "sources": records,
+        "models": diagnostics["ids"],
+        "files": {
+            "models.json": display_path(MODELS_PATH),
+            "manifest.json": display_path(MANIFEST_PATH),
+        },
+    }
     if args.as_json:
         json.dump(report, sys.stdout, indent=2, sort_keys=True)
         print(file=sys.stdout)
