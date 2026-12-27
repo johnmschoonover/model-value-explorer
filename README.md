@@ -1,28 +1,82 @@
 # Model Value Explorer
 
-Compare LLM providers by **price** and **capability**. Capability is the Artificial Analysis
-Intelligence Index; price is tracked per provider (Nous Portal and OpenRouter). The web app is a
-fully static build — all data is fetched and joined ahead of time by `scripts/refresh.py` and
-committed as JSON. **The page never calls the network.**
+A static web app for comparing LLM providers by **price** and **capability**. Capability is the
+Artificial Analysis Intelligence Index; price is tracked per provider (Nous Portal and
+OpenRouter). The app answers "what is the best value for my budget?" with a sortable table of
+scored models, a live budget calculator, a log-scale cost-vs-capability scatter with a
+toggleable Pareto frontier, and a comparison strip for up to four models.
+
+The web app is a fully static build — all data is fetched and joined ahead of time by
+`scripts/refresh.py` and committed as JSON, which Vite bundles into the build. **The page never
+calls the network.**
 
 ```
-data/                     baked at refresh time, read by the app (app/ is owned by MVE-02)
+app/                      the static web app (Vite + React + TypeScript)
+  public/_headers         Cloudflare Pages cache rules, copied into dist/ at build time
+  src/                    app code + vitest unit tests
+data/                     baked at refresh time, read by the app (bundled at build)
   models.json             joined array, one record per canonical model id
   manifest.json           cache age + counts, so the UI can say "updated 2h ago"
   sources/                one cached file per upstream, each with its own TTL
 scripts/refresh.py        the whole pipeline (Python standard library only)
 tests/                    unittest suite + saved AA page fixtures (no network)
+.github/workflows/        ci.yml (push/PR) + deploy-pages.yml (opt-in, gated on a secret)
 ```
 
-## Quick start
+## Run the app locally
+
+Requires Node `^20.19.0 || >=22.12.0` (Vite 7) and the committed `data/*.json`.
 
 ```bash
-python3 scripts/refresh.py --force          # refetch everything, rewrite data/
-python3 -m unittest discover -s tests -v    # 42 tests, no network
+cd app
+npm ci          # install from the committed package-lock.json
+npm run dev     # Vite dev server, http://localhost:5173
 ```
 
-No installs: the pipeline and its tests are standard library only (see `requirements.txt`).
-Python 3.11+ (`X | None` annotations).
+```bash
+npm test        # vitest unit tests (jsdom) — no network
+npm run build   # tsc --noEmit + vite build → app/dist (this is what you deploy)
+npm run preview # serve the built app locally
+```
+
+The app imports `data/models.json` and `data/manifest.json` at build time, so after
+`scripts/refresh.py` writes new data, restart `npm run dev` (or rebuild) to pick it up.
+
+## Metrics
+
+The formulas live in `app/src/lib/calc.ts` and `app/src/lib/pareto.ts`. Every price is USD per
+1,000,000 tokens (see the data contract below); `inputTokens` / `outputTokens` are the per-turn
+assumptions in the budget calculator.
+
+### Turn cost (USD per turn)
+
+```
+cacheHit% × inputTokens/1e6 × cacheReadPrice
++ (1 − cacheHit%) × inputTokens/1e6 × inputPrice
++ outputTokens/1e6 × outputPrice
+```
+
+- `cacheReadPrice` falls back to the input price when the provider publishes no explicit
+  cache-read price (e.g. Nous `openai/gpt-5.5-pro`) — absence means "no cache discount", never
+  zero.
+- Turn cost is `null` when the model has no usable price for the selected provider, and
+  cost-driven views exclude it.
+
+### Turns per budget
+
+`turns_per_budget = budget / turn_cost` — `null` when the cost is missing or non-positive.
+
+### Points per dollar
+
+`points_per_dollar = aa_index / turn_cost` — `null` when either side is missing or the cost is
+non-positive. Models without a published AA index have no points-per-dollar value.
+
+### Pareto frontier
+
+The frontier rule the app implements: *"sort by turn cost asc, keep a point only if its index is
+strictly greater than every cheaper point"*. Cheaper means strictly lower turn cost: a point is
+dropped only when some *strictly cheaper* point has an index ≥ its own, so points with equal
+cost are all kept.
 
 ## Refreshing data
 
@@ -39,6 +93,9 @@ python3 scripts/refresh.py --force --json         # machine-readable summary on 
 source falls back to its committed snapshot), `1` no source has usable data, `2` bad usage.
 Whatever happens to the fetches, `data/models.json` and `data/manifest.json` are re-joined from
 the source files on disk, so the app never sees a half-written pipeline.
+
+The pipeline and its tests are standard library only (see `requirements.txt`); Python 3.11+
+(`X | None` annotations).
 
 | Source | Contents | TTL |
 | --- | --- | --- |
@@ -148,13 +205,61 @@ Portal catalog and no authentication material.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -v    # 44 tests, no network
+cd app && npm test                          # vitest unit tests, no network
 ```
 
-Covered: TTL skip decisions (fresh, expired, `expires_at` vs `fetched_at`, corrupt metadata),
-on-disk cache file round-trip and force behaviour, AA page parsing against saved fixtures
-(escaped-quote payloads, effort-variant maximum, `null` index, unrelated slugs on the same page),
-slug → model id normalisation including all four overrides and the `muse-wonder-full` skip,
-absent-vs-zero cache prices, per-token → per-million conversion, single-provider models, and an
-offline end-to-end `main()` run (files written, second run skips everything, `--source` refreshes
-only what it names).
+Covered (pipeline): TTL skip decisions (fresh, expired, `expires_at` vs `fetched_at`, corrupt
+metadata), on-disk cache file round-trip and force behaviour, AA page parsing against saved
+fixtures (escaped-quote payloads, effort-variant maximum, `null` index, unrelated slugs on the
+same page), slug → model id normalisation including all four overrides and the
+`muse-wonder-full` skip, absent-vs-zero cache prices, per-token → per-million conversion,
+single-provider models, and an offline end-to-end `main()` run (files written, second run skips
+everything, `--source` refreshes only what it names).
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- **app** (Node 22) — `npm ci`, `npm test`, `npm run build`, all with `app/` as the working
+  directory.
+- **pipeline** (Python 3.12) — `python3 -m unittest discover -s tests -v`; the suite runs
+  against saved fixtures and needs no network.
+
+`.github/workflows/deploy-pages.yml` is separate and stays inert until a `CLOUDFLARE_API_TOKEN`
+repository secret exists (see below).
+
+## Deploying to Cloudflare Pages
+
+The build is 100% static — connect the repo, or deploy the output directory with wrangler.
+
+**Connect the repo (dashboard).** Workers & Pages → Create → Pages → connect to Git, pick
+`johnmschoonover/model-value-explorer`:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `cd app && npm ci && npm run build` (runs from the repo root) |
+| Build output directory | `app/dist` |
+| Environment variables | none |
+
+Every push to the production branch then builds and deploys automatically.
+
+**wrangler CLI.** From the repo root:
+
+```bash
+cd app && npm ci && npm run build
+npx wrangler pages deploy app/dist --project-name <your-project-name>
+```
+
+wrangler authenticates via `wrangler login` or the `CLOUDFLARE_API_TOKEN` environment variable —
+set it in your shell or CI environment only. It must never be committed: `.gitignore` excludes
+`.env*`, `.dev.vars`, `*.pem`, `*.key`, and the local auth store.
+
+**GitHub Actions (opt-in).** `.github/workflows/deploy-pages.yml` builds `app/dist` and runs
+`wrangler pages deploy` on pushes to `main`. It stays inert until you add a `CLOUDFLARE_API_TOKEN`
+repository secret (Settings → Secrets and variables → Actions): without the secret every step is
+skipped, and the token lives only as an Actions secret — never in the repo.
+
+**Caching.** `app/public/_headers` is copied into `dist/` at build time; Pages applies it:
+hashed `/assets/*` gets `public, max-age=31536000, immutable`, and `index.html` gets
+`max-age=0, must-revalidate` so every deploy is picked up immediately.
