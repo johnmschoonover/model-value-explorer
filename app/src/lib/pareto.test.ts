@@ -33,11 +33,17 @@ describe('paretoFrontier', () => {
     expect(paretoFrontier([a, b])).toEqual([a]);
   });
 
-  it('equal-cost points do not dominate each other', () => {
+  it('at equal cost only the higher score is kept', () => {
     const a = pt('a', 1, 10);
     const b = pt('b', 1, 20);
-    const frontier = paretoFrontier([a, b]);
-    expect(frontier.map((p) => p.id).sort()).toEqual(['a', 'b']);
+    expect(paretoFrontier([a, b])).toEqual([b]);
+    expect(paretoFrontier([b, a])).toEqual([b]);
+  });
+
+  it('exact twins (same cost, same score) are both kept', () => {
+    const a = pt('a', 1, 10);
+    const b = pt('b', 1, 10);
+    expect(paretoFrontier([a, b]).map((p) => p.id).sort()).toEqual(['a', 'b']);
   });
 
   it('result is ordered by turn cost ascending (for line drawing)', () => {

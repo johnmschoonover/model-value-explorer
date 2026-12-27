@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { pointsPerDollar, resolveCacheReadPrice, turnCost, turnsPerBudget } from './calc';
+import { pointsPerDollar, resolveCacheReadPrice, totalCost, turnCost, turnsPerBudget } from './calc';
 import type { BudgetInputs, ProviderPrice } from './types';
 
 const baseInputs: BudgetInputs = {
   budget: 20,
+  turns: 1_000,
   inputTokens: 30_000,
   cacheHitPct: 90,
   outputTokens: 2_000,
@@ -92,5 +93,20 @@ describe('turnsPerBudget / pointsPerDollar', () => {
     expect(turnsPerBudget(20, 0)).toBeNull();
     expect(pointsPerDollar(null, 0.04)).toBeNull();
     expect(pointsPerDollar(50, 0)).toBeNull();
+  });
+});
+describe('totalCost', () => {
+  it('multiplies the turn cost by the number of turns', () => {
+    const inputs = { ...baseInputs, cacheHitPct: 80 };
+    const helium: ProviderPrice = { prompt: 1.5, completion: 7.5, input_cache_read: 0.075, input_cache_write: null };
+    expect(totalCost(turnCost(helium, inputs), 1_000)).toBeCloseTo(25.8, 6);
+  });
+
+  it('stays null when the turn cost is unknown: absent is never zero', () => {
+    expect(totalCost(null, 1_000)).toBeNull();
+  });
+
+  it('treats negative turns as zero turns', () => {
+    expect(totalCost(0.5, -3)).toBe(0);
   });
 });

@@ -4,6 +4,7 @@ import { buildRows, filterRows, sortRows } from './rows';
 
 const inputs: BudgetInputs = {
   budget: 20,
+  turns: 1_000,
   inputTokens: 30_000,
   cacheHitPct: 90,
   outputTokens: 2_000,
