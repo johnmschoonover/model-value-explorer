@@ -18,7 +18,7 @@ tests/                    unittest suite + saved AA page fixtures (no network)
 
 ```bash
 python3 scripts/refresh.py --force          # refetch everything, rewrite data/
-python3 -m unittest discover -s tests -v    # 38 tests, no network
+python3 -m unittest discover -s tests -v    # 42 tests, no network
 ```
 
 No installs: the pipeline and its tests are standard library only (see `requirements.txt`).
@@ -63,7 +63,11 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 
 ### Capability scoring rules
 
-- A model page carries several effort variants; the **numeric maximum** is taken (best effort).
+- A model page embeds one release entry per model. Each entry belonging to that page's model is
+  read by brace-matching its own JSON object (never a fixed character window: pages can carry a
+  kilobyte of `modelSpecs`/benchmarks between the slug and its score, and a window bleeds into the
+  neighbouring model's entry). A page lists effort variants of the same model with different
+  indices; the **numeric maximum** is taken (best effort).
 - AA publishes `intelligenceIndex: null` for deprecated/superseded models. That is recorded as
   `null`, and `data/models.json` keeps `aa_index: null`. **Never invent a score.** Null means
   "unscored", not zero, and unscored models must be excluded from index-driven charts.
@@ -107,8 +111,8 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 - `context_window` and `modalities` come from OpenRouter (Nous publishes neither); `null` when the
   model is not listed there.
 - `aa_index` is `null` unless AA publishes a numeric index for the model (see the mapping rules
-  above). Expect most models to be unscored: on 2026-12-27 only ~39 of ~149 Portal models with an
-  AA page carried a number.
+  above). Expect most models to be unscored: on 2026-12-27 only 40 of the 156 catalogued models
+  that had an AA page carried a number (511 of 551 records are `null`).
 
 `data/manifest.json`:
 
@@ -116,14 +120,14 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
 {
   "generated_at": "2026-12-27T19:15:04+00:00",
   "pricing_unit": "usd_per_million_tokens",
-  "model_count": 812,
+  "model_count": 551,
   "sources": {
     "nous_pricing":       {"fetched_at": "...", "expires_at": "...", "count": 438,
                            "ttl_hours": 24.0, "status": "fresh"},
     "openrouter_pricing": {"fetched_at": "...", "expires_at": "...", "count": 496,
                            "ttl_hours": 24.0, "status": "fresh"},
-    "aa_index":           {"fetched_at": "...", "expires_at": "...", "count": 577,
-                           "ttl_hours": 168.0, "status": "fresh", "with_numeric_index": 39}
+    "aa_index":           {"fetched_at": "...", "expires_at": "...", "count": 545,
+                           "ttl_hours": 168.0, "status": "fresh", "with_numeric_index": 48}
   }
 }
 ```
