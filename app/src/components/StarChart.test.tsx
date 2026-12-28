@@ -207,6 +207,31 @@ describe('StarChart', () => {
     expect(onBudget.mock.calls).toEqual([[40], [6.2]]);
   });
 
+  it('rounds both budget drag endpoints on a non-round cost domain', () => {
+    const onBudget = vi.fn();
+    const edgePoints = [priced('Cheap', 0.492, 45, true, false), priced('Expensive', 137.6, 65, false, false)];
+    const props = { ...defaults, points: edgePoints, onBudget };
+    const { rerender } = render(<StarChart {...props} />);
+    const budget = slider('Budget');
+    const line = budget.querySelector('.star-chart-limit-rule')!;
+    pointer(budget.querySelector('.star-chart-limit-grab')!, 'pointerdown');
+    pointer(budget, 'pointermove', { clientX: 0 });
+    pointer(budget, 'pointermove', { clientX: 1_000 });
+    pointer(budget, 'pointerup');
+    expect(onBudget.mock.calls).toEqual([[0.35], [193]]);
+
+    expect(budget.getAttribute('aria-valuemin')).toBe('0.35');
+    expect(budget.getAttribute('aria-valuemax')).toBe('193');
+    for (const [key, value, x] of [['Home', 0.35, '52'], ['End', 193, '938']] as const) {
+      fireEvent.keyDown(budget, { key });
+      expect(onBudget).toHaveBeenLastCalledWith(value);
+      rerender(<StarChart {...props} budget={value} />);
+      expect(budget.getAttribute('aria-valuenow')).toBe(String(value));
+      expect(budget.getAttribute('aria-valuetext')).toBe(`$${value}`);
+      expect(line.getAttribute('x1')).toBe(x);
+    }
+  });
+
   it('dragging the score line reports a whole number', () => {
     const onFloor = vi.fn();
     render(<StarChart {...defaults} onFloor={onFloor} />);
