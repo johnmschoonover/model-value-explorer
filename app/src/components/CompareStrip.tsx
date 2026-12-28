@@ -55,7 +55,11 @@ function ProviderBlock({
           </div>
           <div>
             <dt>Cache read</dt>
-            <dd>{formatPrice(price.input_cache_read ?? price.prompt)} /1M</dd>
+            <dd>
+              {typeof price.input_cache_read === 'number'
+                ? `${formatPrice(price.input_cache_read)} /1M`
+                : 'Not listed, counted at the input price'}
+            </dd>
           </div>
           <div>
             <dt>$ / turn</dt>
