@@ -297,12 +297,14 @@ test('the page never scrolls sideways', async ({ page }) => {
 
   const frame = await page.locator('.star-chart-frame').boundingBox();
   if (frame === null) throw new Error('the chart frame has no size');
+  const budgetBefore = await limitValue(page, 'Budget')();
   const handleY = (await handleCentre(page, 'budget')).y;
   await dragLimit(page, 'budget', { x: frame.x + frame.width - 2, y: handleY });
-  await expect.poll(limitValue(page, 'Budget')).toBeGreaterThan(0);
+  const budgetAtRight = await limitValue(page, 'Budget')();
+  expect(budgetAtRight).toBeGreaterThan(budgetBefore);
   expect(await sideways()).toEqual({ pageOverflow: 0, bodyOverflow: 0, scrollX: 0 });
   await dragLimit(page, 'budget', { x: frame.x + 2, y: handleY });
-  await expect.poll(limitValue(page, 'Budget')).toBeGreaterThan(0);
+  expect(await limitValue(page, 'Budget')()).toBeLessThan(budgetAtRight);
   expect(await sideways()).toEqual({ pageOverflow: 0, bodyOverflow: 0, scrollX: 0 });
 });
 
