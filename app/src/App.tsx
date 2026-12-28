@@ -217,7 +217,7 @@ export default function App() {
               aria-labelledby="panel-tab-range"
               hidden={panelTab !== 'range'}
             >
-              <h2 id="range-heading">Models in range</h2>
+              <h2 id="range-heading" className="visually-hidden">Models in range</h2>
               <RangePanel
                 points={points}
                 turns={turns}

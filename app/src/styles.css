@@ -104,7 +104,7 @@ select {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 18px;
+  gap: 12px 14px;
   padding: 12px 28px;
   background: var(--bar);
 }
@@ -113,7 +113,7 @@ select {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   color: var(--dim);
 }
 
@@ -129,11 +129,20 @@ select {
 }
 
 .control-bar input {
-  width: 12ch;
+  width: 9ch;
 }
 
 .control-bar .limit {
   border-color: var(--gold);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .budget-status {
@@ -315,7 +324,7 @@ select {
 
 .job-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 8px;
   align-items: center;
   border: 1px solid var(--line);
@@ -785,9 +794,24 @@ tr.row-pinned {
 }
 
 @media (max-width: 640px) {
+  .control-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .control-bar label {
-    flex: 1 1 45%;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .control-bar label:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .control-bar input,
+  .control-bar select {
+    width: 100%;
   }
 
   .table-controls {
