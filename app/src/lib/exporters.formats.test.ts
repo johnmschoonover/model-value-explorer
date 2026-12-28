@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { scoredModels } from './data';
 import { blanks, toHermes, toLiteLLM, toOpenCode, toPrompt, type ExportInput } from './exporters';
-import { PROVIDERS, type JobSlot, type ModelRecord } from './types';
+import { PROVIDERS, PROVIDER_ACCESS, type JobSlot, type ModelRecord } from './types';
 
 const price = { prompt: 1.5, completion: 7.5, input_cache_read: 0.075, input_cache_write: null };
 const helium: ModelRecord = {
@@ -176,6 +176,7 @@ describe('text typed by the user cannot change the config', () => {
 });
 
 it('every scored model on every provider gives YAML that parses with no blanks', () => {
+  let checked = 0;
   for (const m of scoredModels) {
     for (const p of PROVIDERS) {
       if (!m.provider_pricing?.[p]) continue;
@@ -184,8 +185,24 @@ it('every scored model on every provider gives YAML that parses with no blanks',
       const hermes = toHermes(input, scoredModels).text;
       const lite = toLiteLLM(input, scoredModels).text;
       expect(blanks(hermes + lite)).toEqual([]);
-      expect(typeof parse(hermes).model.default).toBe('string');
+      const sent = PROVIDER_ACCESS[p].modelId(m.id);
+      expect(parse(hermes).model).toEqual({ provider: PROVIDER_ACCESS[p].hermesId, default: sent });
       expect(parse(lite).model_list).toHaveLength(3);
+      expect(parse(lite).model_list[0].litellm_params.model).toBe(`${PROVIDER_ACCESS[p].litellmPrefix}${sent}`);
+      checked += 1;
     }
   }
+  expect(checked).toBeGreaterThan(scoredModels.length);
+});
+
+it('LiteLLM extras never share a name with a job or each other', () => {
+  const own: JobSlot = { modelId: scoredModels[0].id, route: 'custom' };
+  const input = {
+    ...base,
+    main: own,
+    extra: [own, { modelId: scoredModels[0].id, route: 'custom' as const }],
+    endpoint: { baseUrl: 'http://x/v1', keyEnv: 'K', modelNames: { [scoredModels[0].id]: 'main' } },
+  };
+  const names = parse(toLiteLLM(input, scoredModels).text).model_list.map((m: { model_name: string }) => m.model_name);
+  expect(names).toEqual(['main', 'fast', 'fallback', 'main-2', 'main-3']);
 });

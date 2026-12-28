@@ -321,6 +321,14 @@ function extraEntryName(job: FilledJob, endpoint: ExportInput['endpoint']): stri
   return id.slice(id.lastIndexOf('/') + 1);
 }
 
+/** LiteLLM load-balances entries that share a name, so every alias must be different. */
+function uniqueName(name: string, taken: Set<string>): string {
+  let unique = name;
+  for (let n = 2; taken.has(unique); n += 1) unique = `${name}-${n}`;
+  taken.add(unique);
+  return unique;
+}
+
 export function toLiteLLM(input: ExportInput, models: ModelRecord[]): ExportResult {
   const main = resolveJob(input.main, models);
   const fast = resolveJob(input.fast, models);
@@ -334,8 +342,9 @@ export function toLiteLLM(input: ExportInput, models: ModelRecord[]): ExportResu
   lines.push(...litellmEntry('main', main, 'main', input.endpoint));
   lines.push(...litellmEntry('fast', fast, 'fast', input.endpoint));
   lines.push(...litellmEntry('fallback', fallback, 'fallback', input.endpoint));
+  const taken = new Set(['main', 'fast', 'fallback']);
   for (const job of extras) {
-    lines.push(...litellmEntry(extraEntryName(job, input.endpoint), job, 'fallback', input.endpoint));
+    lines.push(...litellmEntry(uniqueName(extraEntryName(job, input.endpoint), taken), job, 'fallback', input.endpoint));
   }
   lines.push('');
   lines.push('litellm_settings:');
@@ -368,7 +377,8 @@ function promptModelLine(
   return `- ${label}: ${ref} through ${PROVIDER_LABELS[job.slot.route]}${cost}. ${use}`;
 }
 
-function promptConnectLine(route: Route, endpoint: ExportInput['endpoint']): string {
+function promptConnectLine(job: FilledJob, endpoint: ExportInput['endpoint']): string {
+  const { route } = job.slot;
   if (route === 'custom') {
     const baseUrl = clean(endpoint.baseUrl) || blank('base URL');
     const keyEnv = clean(endpoint.keyEnv) || blank('key variable');
@@ -376,7 +386,12 @@ function promptConnectLine(route: Route, endpoint: ExportInput['endpoint']): str
   }
   const access = PROVIDER_ACCESS[route];
   const line = `- ${PROVIDER_LABELS[route]}: base URL ${access.baseUrl}, key in ${access.keyEnv}`;
-  return route === 'google' ? `${line}. Drop "google/" from the model id` : line;
+  const id = job.model.id;
+  const sent = access.modelId(id);
+  if (sent === id) return line;
+  return id.endsWith(sent)
+    ? `${line}. Drop "${id.slice(0, -sent.length)}" from the model id`
+    : `${line}. Send "${sent}" as the model id`;
 }
 
 export function toPrompt(input: ExportInput, models: ModelRecord[]): ExportResult {
@@ -428,14 +443,14 @@ export function toPrompt(input: ExportInput, models: ModelRecord[]): ExportResul
   }
   lines.push('');
   lines.push('How to connect:');
-  const routes: Route[] = [];
+  const connections = new Map<Route, FilledJob>();
   for (const job of jobs) {
-    if (!routes.includes(job.slot.route)) routes.push(job.slot.route);
+    if (!connections.has(job.slot.route)) connections.set(job.slot.route, job);
   }
-  if (routes.length === 0) {
+  if (connections.size === 0) {
     lines.push(`- ${blank('provider')}`);
   } else {
-    for (const route of routes) lines.push(promptConnectLine(route, input.endpoint));
+    for (const job of connections.values()) lines.push(promptConnectLine(job, input.endpoint));
   }
   lines.push('');
   lines.push('Requirements:');
