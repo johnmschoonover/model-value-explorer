@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { formatIndex, formatMoney, formatTotal, formatTurns } from '../lib/format';
 import { shortName } from '../lib/names';
 import type { PricedModel } from '../lib/range';
@@ -43,6 +43,7 @@ function stepBudget(value: number, direction: number): number {
 export function StarChart({ points, budget, floor, turns, selectedId, onBudget, onFloor, onSelect }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const gesture = useRef<LimitGesture | null>(null);
+  const budgetGrabClip = useId();
   const [{ width, height }, setSize] = useState({ width: 960, height: 600 });
   // Chromium ignores touch-action on shapes inside an SVG, and React's touchstart listener is passive.
   useEffect(() => {
@@ -221,6 +222,11 @@ export function StarChart({ points, budget, floor, turns, selectedId, onBudget, 
       </p>
       <div className="star-chart-frame" ref={frame}>
         <svg width={width} height={height} role="group" aria-label="AA index by total cost">
+          <defs>
+            <clipPath id={budgetGrabClip}>
+              <path clipRule="evenodd" d={`M0 0H${width}V${height}H0Z M${floorLeft} ${floorY - handleHeight / 2}h${floorWidth}v${handleHeight}h${-floorWidth}Z`} />
+            </clipPath>
+          </defs>
           <g aria-hidden="true">
             {costTicks(cost, 62).map((value) => {
               const x = cost.toPx(value);
@@ -312,7 +318,7 @@ export function StarChart({ points, budget, floor, turns, selectedId, onBudget, 
           </g>
           <g className="star-chart-limit" data-limit="budget" {...slider('budget')}>
             <line className="star-chart-limit-rule" x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} />
-            <line className="star-chart-limit-grab" x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} />
+            <line className="star-chart-limit-grab" x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} clipPath={`url(#${budgetGrabClip})`} />
             <rect className="star-chart-limit-label" x={budgetLeft} y={budgetLabelTop} width={budgetWidth} height={labelHeight} rx={6} />
             <text x={budgetLeft + budgetWidth / 2} y={21} textAnchor="middle">{budgetLabel}</text>
             <rect className="star-chart-limit-handle" x={budgetLeft} y={0} width={budgetWidth} height={handleHeight} />
