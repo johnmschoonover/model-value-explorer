@@ -1,0 +1,175 @@
+import { useEffect, useRef, useState } from 'react';
+import { formatIndex, formatMoney, formatTotal, formatTurns } from '../lib/format';
+import { shortName } from '../lib/names';
+import type { PricedModel } from '../lib/range';
+import { costDomain, costTicks, linearScale, logScale, placeLabels, scoreMax } from '../lib/scale';
+import './starChart.css';
+
+interface Props {
+  points: PricedModel[];
+  budget: number;
+  floor: number;
+  turns: number;
+  selectedId: string | null;
+  onBudget(value: number): void;
+  onFloor(value: number): void;
+  onSelect(id: string): void;
+}
+
+const budgetFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
+
+export function StarChart({ points, budget, floor, turns, selectedId, onSelect }: Props) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [{ width, height }, setSize] = useState({ width: 960, height: 600 });
+  useEffect(() => {
+    if (!frame.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setSize({ width, height });
+    });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const left = width < 640 ? 34 : 52;
+  const right = Math.max(left + 1, width - 22);
+  const top = 34;
+  const bottom = Math.max(top + 1, height - 52);
+  const maxScore = scoreMax(points.flatMap(({ model }) => model.aa_index === null ? [] : [model.aa_index]));
+  const cost = logScale(costDomain(points.map((p) => p.total)), [left, right]);
+  const score = linearScale([0, maxScore], [bottom, top]);
+  const drawn = points.flatMap((p) => {
+    if (p.model.aa_index === null) return [];
+    return [{
+      ...p, id: p.model.id, text: shortName(p.model), score: p.model.aa_index,
+      x: cost.toPx(p.total), y: score.toPx(p.model.aa_index), r: p.onFrontier ? 7 : 5,
+      selected: p.model.id === selectedId,
+    }];
+  });
+  const frontier = drawn.filter((p) => p.onFrontier).sort((a, b) => a.total - b.total);
+  const budgetX = cost.toPx(budget);
+  const floorY = score.toPx(floor);
+  const budgetText = `$${budgetFormat.format(budget)}`;
+  const floorText = budgetFormat.format(floor);
+  const turnText = formatTurns(turns);
+  const budgetLabel = `Budget ${budgetText}`;
+  const scoreLabel = `AA ${floorText}+`;
+  const budgetWidth = Math.max(108, budgetLabel.length * 8 + 16);
+  const budgetLeft = Math.max(left, Math.min(right - budgetWidth, budgetX - budgetWidth / 2));
+  const floorWidth = Math.max(64, scoreLabel.length * 8 + 16);
+  const labels = placeLabels(
+    drawn.filter((p) => width >= 640 || p.selected || p.onFrontier).map((p) => ({
+      ...p, r: p.selected ? 13 : p.r, charWidth: p.onFrontier ? 8.4 : 7.2,
+      priority: p.selected ? 3 : p.onFrontier ? 2 : p.inRange ? 1 : 0,
+    })),
+    { x0: left, y0: top - 8, x1: right + 12, y1: bottom },
+    [
+      { x0: budgetX - 4, y0: top - 8, x1: budgetX + 4, y1: bottom },
+      { x0: left, y0: floorY - 4, x1: right, y1: floorY + 4 },
+      { x0: budgetLeft, y0: 4, x1: budgetLeft + budgetWidth, y1: 28 },
+      { x0: right - floorWidth, y0: floorY - 12, x1: right, y1: floorY + 12 },
+      ...drawn.filter((p) => width < 640 && !p.selected && !p.onFrontier).map(({ x, y, r }) => ({
+        x0: x - r, y0: y - r, x1: x + r, y1: y + r,
+      })),
+    ],
+  );
+  const byId = new Map(drawn.map((p) => [p.id, p]));
+  const inRange = drawn.filter((p) => p.inRange).length;
+
+  return (
+    <section className="star-chart">
+      <h2>AA index by total cost</h2>
+      <p role="status">
+        {`${inRange} of ${drawn.length} models score ${floorText} or higher and run ${turnText} turns for ${budgetText} or less. Drag either red line.`}
+      </p>
+      <div className="star-chart-frame" ref={frame}>
+        <svg width={width} height={height} role="group" aria-label="AA index by total cost">
+          <g aria-hidden="true">
+            {costTicks(cost, 62).map((value) => {
+              const x = cost.toPx(value);
+              return (
+                <g key={value}>
+                  <line className="star-chart-grid" x1={x} x2={x} y1={top} y2={bottom} />
+                  <text className="star-chart-tick" x={x} y={bottom + 20} textAnchor="middle">{formatMoney(value)}</text>
+                </g>
+              );
+            })}
+            {Array.from({ length: maxScore / 10 + 1 }, (_, index) => {
+              const value = index * 10;
+              const y = score.toPx(value);
+              return (
+                <g key={value}>
+                  <line className="star-chart-grid" x1={left} x2={right} y1={y} y2={y} />
+                  <text className="star-chart-tick" x={left - 9} y={y + 4} textAnchor="end">{value}</text>
+                </g>
+              );
+            })}
+            <text className="star-chart-tick" x={(left + right) / 2} y={bottom + 40} textAnchor="middle">
+              Cost of {turnText} turns, log scale
+            </text>
+            <g className="star-chart-veil">
+              <rect x={budgetX} y={top} width={right - budgetX} height={bottom - top} />
+              <rect x={left} y={floorY} width={budgetX - left} height={bottom - floorY} />
+            </g>
+            {frontier.length >= 2 && (
+              <path data-frontier-line="" className="star-chart-frontier" d={frontier.map(({ x, y }, index) => (
+                `${index === 0 ? 'M' : 'L'}${x} ${y}`
+              )).join(' ')} />
+            )}
+          </g>
+          {drawn.map((p) => (
+            <g
+              key={p.id}
+              className="star-chart-point"
+              data-point-id={p.id}
+              data-in-range={p.inRange}
+              data-frontier={p.onFrontier}
+              role="button"
+              tabIndex={0}
+              aria-pressed={p.selected}
+              aria-label={`${p.text}, AA index ${formatIndex(p.score)}, ${formatTotal(p.total)} for ${turnText} turns, ${p.inRange ? 'in range' : 'outside your limits'}`}
+              onClick={() => onSelect(p.id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelect(p.id);
+                }
+              }}
+            >
+              <circle className="star-chart-hit" cx={p.x} cy={p.y} r={13} fill="none" pointerEvents="all" />
+              <circle className="star-chart-dot" cx={p.x} cy={p.y} r={p.r} opacity={p.inRange ? 1 : 0.24} />
+              {p.selected && <circle className="star-chart-ring" cx={p.x} cy={p.y} r={13} />}
+            </g>
+          ))}
+          <g aria-hidden="true" pointerEvents="none">
+            {labels.map(({ id, x, y, anchor }) => {
+              const p = byId.get(id);
+              return p && (
+                <text
+                  key={id}
+                  className={p.onFrontier ? 'star-chart-name star-chart-name-frontier' : 'star-chart-name'}
+                  opacity={p.inRange || p.selected ? 1 : 0.45}
+                  x={x}
+                  y={y}
+                  textAnchor={anchor}
+                >
+                  {p.text}
+                </text>
+              );
+            })}
+          </g>
+          <g className="star-chart-limit" data-limit="score">
+            <line x1={left} x2={right} y1={floorY} y2={floorY} />
+            <rect x={right - floorWidth} y={floorY - 12} width={floorWidth} height={24} rx={6} />
+            <text x={right - floorWidth / 2} y={floorY + 5} textAnchor="middle">{scoreLabel}</text>
+          </g>
+          <g className="star-chart-limit" data-limit="budget">
+            <line x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} />
+            <rect x={budgetLeft} y={4} width={budgetWidth} height={24} rx={6} />
+            <text x={budgetLeft + budgetWidth / 2} y={21} textAnchor="middle">{budgetLabel}</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+  );
+}
