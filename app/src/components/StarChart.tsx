@@ -70,7 +70,8 @@ export function StarChart({ points, budget, floor, turns, selectedId, onBudget, 
   const top = 34;
   const bottom = Math.max(top + 1, height - 52);
   const maxScore = scoreMax(points.flatMap(({ model }) => model.aa_index === null ? [] : [model.aa_index]));
-  const cost = logScale(costDomain(points.map((p) => p.total)), [left, right]);
+  const [minCost, maxCost] = costDomain(points.map((p) => p.total));
+  const cost = logScale([roundBudget(minCost), roundBudget(maxCost)], [left, right]);
   const score = linearScale([0, maxScore], [bottom, top]);
   const drawn = points.flatMap((p) => {
     if (p.model.aa_index === null) return [];

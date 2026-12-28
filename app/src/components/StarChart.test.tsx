@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PricedModel } from '../lib/range';
-import { costDomain, linearScale, logScale } from '../lib/scale';
+import { linearScale, logScale } from '../lib/scale';
 import { StarChart } from './StarChart';
 
 function priced(id: string, total: number, score: number, inRange: boolean, onFrontier: boolean): PricedModel {
@@ -197,7 +197,7 @@ describe('StarChart', () => {
     render(<StarChart {...defaults} onBudget={onBudget} />);
     const budget = slider('Budget');
     const line = budget.querySelector('line')!;
-    const cost = logScale(costDomain(points.map((p) => p.total)), [52, 938]);
+    const cost = logScale([3.6, 112], [52, 938]);
     const moveTo = (value: number) => pointer(budget, 'pointermove', { clientX: 20 + cost.toPx(value) });
     pointer(line, 'pointerdown');
     moveTo(39.7);
@@ -300,7 +300,7 @@ describe('StarChart', () => {
     render(<StarChart {...defaults} onBudget={onBudget} onFloor={onFloor} />);
     const budget = slider('Budget');
     const floor = slider('Minimum AA index');
-    const [low, high] = costDomain(points.map((p) => p.total));
+    const [low, high] = [3.6, 112];
     expect(budget.getAttribute('aria-valuemin')).toBe(String(low));
     expect(budget.getAttribute('aria-valuemax')).toBe(String(high));
     expect(floor.getAttribute('aria-valuemin')).toBe('0');
