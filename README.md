@@ -3,9 +3,10 @@
 A static web app for comparing LLM providers by **price** and **capability**. Capability is the
 Artificial Analysis Intelligence Index; price is tracked per provider (Nous Portal, OpenRouter,
 and Google AI Studio, with the pipeline built so another pricing source is one registry entry).
-The app answers "what is the best value for my budget?" with a sortable table of
-scored models, a live budget calculator, a log-scale cost-vs-capability scatter with a
-toggleable Pareto frontier, and a comparison strip for up to four models.
+The app answers "which models can do my turns within my budget?" A log-scale chart of total
+cost versus AA index carries two draggable limit lines — a budget cap and an index floor —
+with the models that fit listed beside it, an export panel in four formats, a sortable table
+of scored models, and a comparison strip for up to four pinned models.
 
 The web app is a fully static build — all data is fetched and joined ahead of time by
 `scripts/refresh.py` and committed as JSON, which Vite bundles into the build. **The page never
@@ -47,7 +48,7 @@ The app imports `data/models.json` and `data/manifest.json` at build time, so af
 
 The formulas live in `app/src/lib/calc.ts` and `app/src/lib/pareto.ts`. Every price is USD per
 1,000,000 tokens (see the data contract below); `inputTokens` / `outputTokens` are the per-turn
-assumptions in the budget calculator.
+assumptions in the control bar.
 
 ### Turn cost (USD per turn)
 
@@ -63,9 +64,18 @@ cacheHit% × inputTokens/1e6 × cacheReadPrice
 - Turn cost is `null` when the model has no usable price for the selected provider, and
   cost-driven views exclude it.
 
-### Turns per budget
+### Total cost
 
-`turns_per_budget = budget / turn_cost` — `null` when the cost is missing or non-positive.
+`total_cost = turn_cost × turns` — `null` when the turn cost is missing; a negative turn count
+counts as 0. This is the number the chart's x-axis plots, the table's "Cost of N turns" column
+shows, and the comparison strip reports, where N follows the turns field.
+
+### In range
+
+A model is in range when its total cost is at or below the budget and its AA index is at or
+above the floor — the two limit lines on the chart (`lib/range.ts`). A hair of tolerance covers
+floating-point rounding at the budget edge. Only scored models with a usable price and a
+positive total enter the range calculation at all.
 
 ### Points per dollar
 
@@ -74,10 +84,20 @@ non-positive. Models without a published AA index have no points-per-dollar valu
 
 ### Pareto frontier
 
-The frontier rule the app implements: *"sort by turn cost asc, keep a point only if its index is
-strictly greater than every cheaper point"*. Cheaper means strictly lower turn cost: a point is
-dropped only when some *strictly cheaper* point has an index ≥ its own, so points with equal
-cost are all kept.
+The frontier rule the app implements (`lib/pareto.ts`): *drop a point when another point costs
+no more, scores no less, and is strictly better on at least one of the two*. Exact twins —
+same cost and same score — are both kept. The cost compared is each model's total cost, and
+only in-range models take part, so moving a limit line redraws the frontier.
+
+## Exports
+
+The "Use them" panel turns your job picks — main, fast, fallback, plus up to eight extra
+models — into four output formats: an OpenCode config, a Hermes config, a LiteLLM config, and
+a plain-text prompt for your coding agent. The app never asks for API keys: exports reference
+the environment variable that holds each key, and the endpoint field asks for the *name* of
+your key variable, warning you if what you type looks like a key. Your endpoint's base URL,
+key variable name, and per-model endpoint names stay in the panel and never enter the copied
+link, which carries the view state only.
 
 ## Refreshing data
 
@@ -135,9 +155,11 @@ A new provider is a registry edit, not a code rewrite. In `scripts/refresh.py`: 
 `SourceSpec(..., role="pricing")` to `SOURCES`, one fetcher to `FETCHERS`, and one normaliser to
 `NORMALISERS`; the join, manifest, and summary all read the provider list from `PROVIDERS`
 (derived from the specs). In the app (`app/src/lib/types.ts`) add the key to `ProviderKey` and
-`SourceKey`, one entry each to `PROVIDER_LABELS` and `PROVIDERS`, and a colour token
-(`--<key>`, light + dark) in `app/src/styles.css`. The selector, scatter series, panels, compare
-strip, and freshness banner all iterate `PROVIDERS` and need no further change.
+`SourceKey`, one entry each to `PROVIDER_LABELS`, `PROVIDERS`, and `PROVIDER_ACCESS` — the
+per-provider export details: key variable, base URL, and the model id each tool expects — and
+a colour token (`--<key>`) in the `:root` block of `app/src/styles.css`. The price selector,
+the compare strip, the export panel, and the freshness banner all iterate `PROVIDERS` and need
+no further change.
 
 ### Capability scoring rules
 
@@ -233,7 +255,7 @@ Portal catalog and no authentication material.
 
 ```bash
 python3 -m unittest discover -s tests -v    # 59 tests, no network
-cd app && npm test                          # vitest unit tests, no network
+cd app && npm test                          # 193 vitest tests (jsdom), no network
 ```
 
 Covered (pipeline): TTL skip decisions (fresh, expired, `expires_at` vs `fetched_at`, corrupt
