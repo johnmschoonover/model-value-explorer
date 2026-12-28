@@ -256,16 +256,21 @@ Portal catalog and no authentication material.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 59 tests, no network
-cd app && npm test                          # 193 vitest tests (jsdom), no network
+python3 -m unittest discover -s tests -v    # 69 tests, no network
+cd app && npm test                          # 198 vitest tests (jsdom), no network
+cd app && npm run test:browser              # builds the app, then tests it in Chromium
 ```
+
+The browser tests cover dragging, touch, the keyboard, sideways scrolling and Copy at phone, tablet
+and desktop sizes. Run `npx playwright install --only-shell chromium` once first, or set
+`PW_CHROMIUM` to a Chromium you already have. They are not part of CI or the pre-commit hooks.
 
 Covered (pipeline): TTL skip decisions (fresh, expired, `expires_at` vs `fetched_at`, corrupt
 metadata), on-disk cache file round-trip and force behaviour, AA page parsing against saved
 fixtures (escaped-quote payloads, effort-variant maximum, `null` index, unrelated slugs on the
 same page), Google pricing-markdown parsing against a saved fixture (dated promo prices,
 multimodal-input labels, per-minute/per-image exclusions, shared-pricing sections, cache-cell
-storage clauses), slug → model id normalisation including all five overrides and the
+storage clauses), slug → model id normalisation including every override and the
 `muse-wonder-full` skip, absent-vs-zero cache prices, per-token → per-million conversion,
 single-provider models, and an offline end-to-end `main()` run across all four sources (files
 written, second run skips everything, `--source` refreshes only what it names).
