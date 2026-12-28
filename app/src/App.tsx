@@ -103,6 +103,8 @@ export default function App() {
   const onJob = (job: JobKey, slot: JobSlot | null) =>
     setState((s) => ({ ...s, jobs: { ...s.jobs, [job]: slot } }));
 
+  const onExtra = (extra: JobSlot[]) => setState((s) => ({ ...s, extra }));
+
   const filledJobs = Object.values(state.jobs).filter((slot) => slot !== null).length;
 
   const panelTabKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -228,7 +230,14 @@ export default function App() {
               aria-labelledby="panel-tab-use"
               hidden={panelTab !== 'use'}
             >
-              <ExportPanel points={points} jobs={state.jobs} inputs={state} onJob={onJob} />
+              <ExportPanel
+                points={points}
+                jobs={state.jobs}
+                extra={state.extra}
+                inputs={state}
+                onJob={onJob}
+                onExtra={onExtra}
+              />
             </div>
           </aside>
         </div>

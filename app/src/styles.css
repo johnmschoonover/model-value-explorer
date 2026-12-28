@@ -351,6 +351,69 @@ select {
   color: var(--dim);
 }
 
+.extra-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.add-extra,
+.remove-extra {
+  border: 1px solid var(--edge);
+  background: none;
+  border-radius: 7px;
+  padding: 7px 12px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--dim);
+}
+
+.add-extra {
+  margin-bottom: 10px;
+}
+
+.add-extra:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.endpoint-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.endpoint-fields label {
+  display: block;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+.endpoint-fields input {
+  width: 100%;
+  margin-top: 4px;
+  background: var(--sky);
+  border: 1px solid var(--dim);
+  border-radius: 6px;
+  padding: 7px 8px;
+  color: var(--ink);
+  min-height: 44px;
+}
+
+.field-hint,
+.field-warning {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+
+.field-hint {
+  color: var(--dim);
+}
+
+.field-warning {
+  color: var(--red);
+}
+
 .format-tabs {
   display: flex;
   flex-wrap: wrap;

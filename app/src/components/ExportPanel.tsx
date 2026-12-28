@@ -15,6 +15,7 @@ import { displayName } from '../lib/names';
 import { cheapestProvider, type PricedModel } from '../lib/range';
 import type { BudgetInputs, JobKey, JobSlot, ModelRecord, ProviderKey } from '../lib/types';
 import { PROVIDERS, PROVIDER_LABELS } from '../lib/types';
+import { MAX_EXTRA } from '../lib/urlState';
 
 const JOBS: { key: JobKey; label: string; note: string }[] = [
   { key: 'main', label: 'Main', note: 'hard work' },
@@ -113,17 +114,120 @@ export function arrowTabKey(event: KeyboardEvent, index: number, count: number):
   return (index + delta + count) % count;
 }
 
+function missingRanked(
+  modelId: string,
+  menu: RankedModel[],
+  outside: RankedModel[],
+): { missing: string | null; outside: RankedModel[] } {
+  if (!modelId || menu.some((m) => m.id === modelId)) return { missing: null, outside };
+  const saved = models.find((m) => m.id === modelId);
+  if (!saved) return { missing: modelId, outside };
+  return {
+    missing: null,
+    outside: [...outside, { id: saved.id, name: displayName(saved), score: saved.aa_index, inRange: false }].sort(rankModels),
+  };
+}
+
+interface ModelMenuProps {
+  label: string;
+  value: string;
+  menu: RankedModel[];
+  inRange: RankedModel[];
+  outside: RankedModel[];
+  onChange(modelId: string): void;
+}
+
+function ModelMenu({ label, value, menu, inRange, outside, onChange }: ModelMenuProps) {
+  const { missing, outside: outsideAll } = missingRanked(value, menu, outside);
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Choose a model</option>
+      <optgroup label="In your range">
+        {inRange.map((m) => (
+          <option key={m.id} value={m.id}>{m.name}</option>
+        ))}
+      </optgroup>
+      <optgroup label="Outside your limits">
+        {missing && (
+          <option value={missing} disabled>{missing} (unavailable)</option>
+        )}
+        {outsideAll.map((m) => (
+          <option key={m.id} value={m.id}>{m.name}</option>
+        ))}
+      </optgroup>
+    </select>
+  );
+}
+
+interface ProviderMenuProps {
+  label: string;
+  slot: JobSlot | null;
+  selling: SellingRow[];
+  onChange(slot: JobSlot): void;
+}
+
+function ProviderMenu({ label, slot, selling, onChange }: ProviderMenuProps) {
+  const hasModel = Boolean(slot?.modelId);
+  const unavailable = Boolean(
+    slot && slot.modelId && slot.route !== 'custom' && !selling.some((row) => row.route === slot.route),
+  );
+  return (
+    <select
+      aria-label={label}
+      value={hasModel && slot ? slot.route : ''}
+      disabled={!hasModel}
+      onChange={(e) => {
+        if (!slot) return;
+        const route = e.target.value;
+        if (route === 'custom') {
+          onChange({ ...slot, route });
+          return;
+        }
+        const found = selling.find((row) => row.route === route);
+        if (found) onChange({ ...slot, route: found.route });
+      }}
+    >
+      {!hasModel && <option value="">Provider</option>}
+      {slot && unavailable && (
+        <option value={slot.route} disabled>
+          {slot.route === 'custom' ? 'My endpoint' : PROVIDER_LABELS[slot.route]} (unavailable)
+        </option>
+      )}
+      {selling.map((row) => (
+        <option key={row.route} value={row.route}>{PROVIDER_LABELS[row.route]}</option>
+      ))}
+      <option value="custom">My endpoint</option>
+    </select>
+  );
+}
+
+function looksLikeKey(value: string): boolean {
+  const text = value.trim();
+  return text.startsWith('sk-') || (text.length > 30 && !text.includes('_'));
+}
+
+function extraLabel(slot: JobSlot): string {
+  const model = models.find((m) => m.id === slot.modelId);
+  if (model) return displayName(model);
+  return slot.modelId || 'model';
+}
+
 interface Props {
   points: PricedModel[];
   jobs: Record<JobKey, JobSlot | null>;
+  extra: JobSlot[];
   inputs: BudgetInputs;
   onJob(job: JobKey, slot: JobSlot | null): void;
+  onExtra(extra: JobSlot[]): void;
 }
 
-export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
+export function ExportPanel({ points, jobs, extra, inputs, onJob, onExtra }: Props) {
   const [format, setFormat] = useState<FormatKey>('opencode');
   const [app, setApp] = useState('');
   const [language, setLanguage] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [keyEnv, setKeyEnv] = useState('');
+  const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [copy, setCopy] = useState<'idle' | 'copied' | 'selected'>('idle');
   const copyTimer = useRef<number | null>(null);
   const codeRef = useRef<HTMLPreElement | null>(null);
@@ -141,6 +245,16 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
   const inRangeModels = menu.filter((m) => m.inRange);
   const outsideModels = menu.filter((m) => !m.inRange);
 
+  const allSlots = [...JOBS.map((job) => jobs[job.key]), ...extra];
+  const usesEndpoint = allSlots.some((slot) => slot?.route === 'custom');
+  const customModelIds: string[] = [];
+  for (const slot of allSlots) {
+    if (slot?.route === 'custom' && slot.modelId && !customModelIds.includes(slot.modelId)) {
+      customModelIds.push(slot.modelId);
+    }
+  }
+  const keyRefused = looksLikeKey(keyEnv);
+
   const result = useMemo(
     () =>
       EXPORTERS[format](
@@ -148,16 +262,15 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
           main: jobs.main,
           fast: jobs.fast,
           fallback: jobs.fallback,
-          // The endpoint and extra-model UI arrive with MVE-18; the exporters take placeholders meanwhile.
-          extra: [],
-          endpoint: { baseUrl: '', keyEnv: '', modelNames: {} },
+          extra,
+          endpoint: { baseUrl, keyEnv: looksLikeKey(keyEnv) ? '' : keyEnv, modelNames },
           inputs,
           app,
           language,
         },
         models,
       ),
-    [format, jobs, inputs, app, language],
+    [format, jobs, extra, inputs, app, language, baseUrl, keyEnv, modelNames],
   );
 
   const chooseModel = (key: JobKey, modelId: string) => {
@@ -169,6 +282,27 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
     const route = model ? cheapestProvider(model, inputs) : null;
     if (route !== null) onJob(key, { modelId, route });
   };
+
+  const chooseExtraModel = (index: number, modelId: string) =>
+    onExtra(
+      extra.map((slot, i) => {
+        if (i !== index) return slot;
+        if (!modelId) return { ...slot, modelId: '' };
+        const model = models.find((m) => m.id === modelId);
+        const route = model ? cheapestProvider(model, inputs) : null;
+        return route === null ? slot : { modelId, route };
+      }),
+    );
+
+  const setExtraRoute = (index: number, next: JobSlot) =>
+    onExtra(extra.map((slot, i) => (i === index ? next : slot)));
+
+  const addExtra = () => {
+    if (extra.length >= MAX_EXTRA) return;
+    onExtra([...extra, { modelId: '', route: 'nous' }]);
+  };
+
+  const removeExtra = (index: number) => onExtra(extra.filter((_, i) => i !== index));
 
   const blankCount = blanks(result.text).length;
   const copyLabel =
@@ -209,59 +343,80 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
       {JOBS.map((job) => {
         const slot = jobs[job.key];
         const selling = slot ? providersSelling(slot.modelId, inputs) : [];
-        const missingModel = slot && !menu.some((m) => m.id === slot.modelId) ? slot.modelId : null;
-        const savedModel = missingModel ? models.find((m) => m.id === missingModel) : undefined;
-        const outside = savedModel
-          ? [...outsideModels, { id: savedModel.id, name: displayName(savedModel), score: savedModel.aa_index, inRange: false }].sort(rankModels)
-          : outsideModels;
-        const unavailableRoute = slot && !selling.some((row) => row.route === slot.route);
         return (
           <div key={job.key} className="job-row" data-job={job.key} data-empty={slot ? undefined : 'true'}>
             <p className="job-name">
               <strong>{job.label}</strong> <span className="mut">({job.note})</span>
             </p>
-            <select
-              aria-label={`${job.label} model`}
+            <ModelMenu
+              label={`${job.label} model`}
               value={slot?.modelId ?? ''}
-              onChange={(e) => chooseModel(job.key, e.target.value)}
-            >
-              <option value="">Choose a model</option>
-              <optgroup label="In your range">
-                {inRangeModels.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </optgroup>
-              <optgroup label="Outside your limits">
-                {missingModel && !savedModel && (
-                  <option value={missingModel} disabled>{missingModel} (unavailable)</option>
-                )}
-                {outside.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </optgroup>
-            </select>
-            <select
-              aria-label={`${job.label} provider`}
-              value={slot?.route ?? ''}
-              disabled={!slot || selling.length === 0}
-              onChange={(e) => {
-                const found = selling.find((row) => row.route === e.target.value);
-                if (slot && found) onJob(job.key, { ...slot, route: found.route });
-              }}
-            >
-              {!slot && <option value="">Provider</option>}
-              {slot && unavailableRoute && (
-                <option value={slot.route} disabled>
-                  {slot.route === 'custom' ? 'My endpoint' : PROVIDER_LABELS[slot.route]} (unavailable)
-                </option>
-              )}
-              {selling.map((row) => (
-                <option key={row.route} value={row.route}>{PROVIDER_LABELS[row.route]}</option>
-              ))}
-            </select>
+              menu={menu}
+              inRange={inRangeModels}
+              outside={outsideModels}
+              onChange={(modelId) => chooseModel(job.key, modelId)}
+            />
+            <ProviderMenu
+              label={`${job.label} provider`}
+              slot={slot}
+              selling={selling}
+              onChange={(next) => onJob(job.key, next)}
+            />
           </div>
         );
       })}
+      {extra.map((slot, index) => (
+        <div key={index} className="job-row extra-row" data-extra={index}>
+          <ModelMenu
+            label={`Extra ${index + 1} model`}
+            value={slot.modelId}
+            menu={menu}
+            inRange={inRangeModels}
+            outside={outsideModels}
+            onChange={(modelId) => chooseExtraModel(index, modelId)}
+          />
+          <ProviderMenu
+            label={`Extra ${index + 1} provider`}
+            slot={slot}
+            selling={slot.modelId ? providersSelling(slot.modelId, inputs) : []}
+            onChange={(next) => setExtraRoute(index, next)}
+          />
+          <button type="button" className="remove-extra" onClick={() => removeExtra(index)}>
+            Remove {extraLabel(slot)}
+          </button>
+        </div>
+      ))}
+      <button type="button" className="add-extra" disabled={extra.length >= MAX_EXTRA} onClick={addExtra}>
+        Add another
+      </button>
+      {usesEndpoint && (
+        <div className="endpoint-fields">
+          <label>
+            Base URL
+            <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          </label>
+          <label>
+            Key variable name
+            <input value={keyEnv} placeholder="MY_API_KEY" onChange={(e) => setKeyEnv(e.target.value)} />
+          </label>
+          <p className="field-hint">The name of the variable, not the key itself.</p>
+          {keyRefused && (
+            <p className="field-warning" role="alert">
+              That looks like a key. Enter the variable's name instead.
+            </p>
+          )}
+          {customModelIds.map((id) => (
+            <label key={id}>
+              Model name on your endpoint
+              <input
+                value={modelNames[id] ?? ''}
+                placeholder={id}
+                onChange={(e) => setModelNames((prev) => ({ ...prev, [id]: e.target.value }))}
+              />
+            </label>
+          ))}
+        </div>
+      )}
       <div className="format-tabs" role="tablist" aria-label="Format">
         {FORMATS.map((f, i) => (
           <button
