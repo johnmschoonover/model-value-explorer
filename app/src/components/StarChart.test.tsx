@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PricedModel } from '../lib/range';
+import { costDomain, linearScale, logScale } from '../lib/scale';
 import { StarChart } from './StarChart';
 
 function priced(id: string, total: number, score: number, inRange: boolean, onFrontier: boolean): PricedModel {
@@ -129,5 +130,137 @@ describe('StarChart', () => {
     fireEvent.click(hit('Neighbor'), { detail: 1, clientX: x + 20, clientY: neighborY + 30 });
     fireEvent.click(hit('Neighbor'), { detail: 1, clientX: x + 20, clientY: neighborY + 42 });
     expect(onSelect.mock.calls).toEqual([['First'], ['Neighbor'], ['Neighbor']]);
+  });
+
+  function slider(name: string) {
+    const group = screen.getByRole('slider', { name });
+    const svg = screen.getByRole('group', { name: 'AA index by total cost' });
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 30, 960, 600));
+    return group;
+  }
+
+  function pointer(target: Element, type: string, options: PointerEventInit = {}) {
+    fireEvent(target, Object.assign(new MouseEvent(type, { bubbles: true, ...options }), {
+      pointerId: options.pointerId ?? 1, pointerType: options.pointerType ?? 'mouse',
+    }));
+  }
+
+  it('dragging the budget line reports the value under the pointer', () => {
+    const onBudget = vi.fn();
+    render(<StarChart {...defaults} onBudget={onBudget} />);
+    const budget = slider('Budget');
+    const line = budget.querySelector('line')!;
+    const cost = logScale(costDomain(points.map((p) => p.total)), [52, 938]);
+    const moveTo = (value: number) => pointer(budget, 'pointermove', { clientX: 20 + cost.toPx(value) });
+    pointer(line, 'pointerdown');
+    moveTo(39.7);
+    moveTo(6.234);
+    pointer(budget, 'pointerup');
+    moveTo(25);
+    expect(onBudget.mock.calls).toEqual([[40], [6.2]]);
+  });
+
+  it('dragging the score line reports a whole number', () => {
+    const onFloor = vi.fn();
+    render(<StarChart {...defaults} onFloor={onFloor} />);
+    const floor = slider('Minimum AA index');
+    const score = linearScale([0, 70], [548, 34]);
+    const moveTo = (value: number) => pointer(floor, 'pointermove', {
+      pointerType: 'touch', clientY: 30 + score.toPx(value),
+    });
+    pointer(floor.querySelector('line')!, 'pointerdown', { pointerType: 'touch' });
+    moveTo(33.7);
+    expect(onFloor).not.toHaveBeenCalled();
+    pointer(floor.querySelector('.star-chart-limit-handle')!, 'pointerdown', { pointerType: 'touch' });
+    moveTo(33.7);
+    pointer(floor, 'pointermove', { pointerType: 'touch', clientY: 0 });
+    pointer(floor, 'pointermove', { pointerType: 'touch', clientY: 700 });
+    expect(onFloor.mock.calls).toEqual([[34], [70], [0]]);
+  });
+
+  it('moving the pointer without pressing changes nothing', () => {
+    const onBudget = vi.fn();
+    const onFloor = vi.fn();
+    render(<StarChart {...defaults} onBudget={onBudget} onFloor={onFloor} />);
+    pointer(slider('Budget'), 'pointermove', { clientX: 450 });
+    pointer(slider('Minimum AA index'), 'pointermove', { clientY: 350 });
+    expect(onBudget).not.toHaveBeenCalled();
+    expect(onFloor).not.toHaveBeenCalled();
+  });
+
+  it('a cancelled drag stops following the pointer', () => {
+    const onBudget = vi.fn();
+    render(<StarChart {...defaults} onBudget={onBudget} />);
+    const budget = slider('Budget');
+    const capture = vi.fn();
+    Object.assign(budget, { setPointerCapture: capture });
+    pointer(budget.querySelector('line')!, 'pointerdown', { pointerId: 7 });
+    pointer(budget, 'pointermove', { pointerId: 2, clientX: 450 });
+    pointer(budget, 'pointermove', { pointerId: 7, clientX: 450 });
+    pointer(budget, 'pointercancel', { pointerId: 7 });
+    pointer(budget, 'pointermove', { pointerId: 7, clientX: 540 });
+    expect(capture.mock.calls).toEqual([[7]]);
+    expect(onBudget).toHaveBeenCalledTimes(1);
+  });
+
+  it('arrow keys always change the budget, at $1, $9.9, $10 and $100', () => {
+    const onBudget = vi.fn();
+    const wide = [priced('Cheap', 0.1, 45, true, false), priced('Expensive', 200, 65, false, false)];
+    const { rerender } = render(<StarChart {...defaults} points={wide} onBudget={onBudget} />);
+    const budget = slider('Budget');
+    budget.focus();
+    for (const [current, up, down] of [[1, 1.1, 0.94], [9.9, 10, 9.3], [10, 11, 9.4], [100, 106, 94]]) {
+      rerender(<StarChart {...defaults} points={wide} budget={current} onBudget={onBudget} />);
+      expect(document.activeElement).toBe(budget);
+      expect(budget.getAttribute('aria-valuenow')).toBe(String(current));
+      expect(budget.getAttribute('aria-valuetext')).toBe(`$${current}`);
+      fireEvent.keyDown(budget, { key: 'ArrowRight' });
+      expect(onBudget).toHaveBeenLastCalledWith(up);
+      fireEvent.keyDown(budget, { key: 'ArrowDown' });
+      expect(onBudget).toHaveBeenLastCalledWith(down);
+    }
+    expect(onBudget).toHaveBeenCalledTimes(8);
+  });
+
+  it('Home and End go to the ends of each axis', () => {
+    const onBudget = vi.fn();
+    const onFloor = vi.fn();
+    render(<StarChart {...defaults} onBudget={onBudget} onFloor={onFloor} />);
+    const budget = slider('Budget');
+    const floor = slider('Minimum AA index');
+    const [low, high] = costDomain(points.map((p) => p.total));
+    expect(budget.getAttribute('aria-valuemin')).toBe(String(low));
+    expect(budget.getAttribute('aria-valuemax')).toBe(String(high));
+    expect(floor.getAttribute('aria-valuemin')).toBe('0');
+    expect(floor.getAttribute('aria-valuemax')).toBe('70');
+    for (const key of ['Home', 'End']) {
+      fireEvent.keyDown(budget, { key });
+      fireEvent.keyDown(floor, { key });
+    }
+    fireEvent.keyDown(floor, { key: 'ArrowUp' });
+    fireEvent.keyDown(floor, { key: 'ArrowLeft' });
+    expect(onBudget.mock.calls).toEqual([[low], [high]]);
+    expect(onFloor.mock.calls).toEqual([[0], [70], [46], [44]]);
+  });
+
+  it('points are not tab stops', () => {
+    const { container } = render(<StarChart {...defaults} />);
+    const tabStops = [...container.querySelectorAll<SVGElement>('svg [tabindex]')]
+      .filter((element) => element.tabIndex >= 0);
+    expect(tabStops).toHaveLength(2);
+    expect(tabStops.every((element) => element.getAttribute('role') === 'slider')).toBe(true);
+  });
+
+  it('a touch scrolls the page unless it starts on a limit handle', () => {
+    const { container } = render(<StarChart {...defaults} />);
+    const touch = (selector: string) => {
+      const event = new Event('touchstart', { bubbles: true, cancelable: true });
+      container.querySelector(selector)!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(touch('[data-limit="score"] .star-chart-limit-handle')).toBe(true);
+    expect(touch('[data-limit="budget"] .star-chart-limit-handle')).toBe(true);
+    expect(touch('[data-limit="score"] .star-chart-limit-grab')).toBe(false);
+    expect(touch('svg')).toBe(false);
   });
 });

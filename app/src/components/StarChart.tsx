@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { formatIndex, formatMoney, formatTotal, formatTurns } from '../lib/format';
 import { shortName } from '../lib/names';
 import type { PricedModel } from '../lib/range';
@@ -17,10 +17,33 @@ interface Props {
 }
 
 const budgetFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
+const handleHeight = 44;
 
-export function StarChart({ points, budget, floor, turns, selectedId, onSelect }: Props) {
+function roundBudget(value: number): number {
+  return value >= 10 ? Math.round(value) : Number(value.toPrecision(2));
+}
+
+function stepBudget(value: number, direction: number): number {
+  const next = roundBudget(value * (direction > 0 ? 1.06 : 1 / 1.06));
+  if (next !== value) return next;
+  const step = value >= 10 ? 1 : 10 ** (Math.floor(Math.log10(value)) - 1);
+  return roundBudget(value + direction * step);
+}
+
+export function StarChart({ points, budget, floor, turns, selectedId, onBudget, onFloor, onSelect }: Props) {
   const frame = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ limit: 'budget' | 'score'; pointerId: number } | null>(null);
   const [{ width, height }, setSize] = useState({ width: 960, height: 600 });
+  // Chromium ignores touch-action on shapes inside an SVG, and React's touchstart listener is passive.
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const keepPageStill = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest('.star-chart-limit-handle')) event.preventDefault();
+    };
+    el.addEventListener('touchstart', keepPageStill, { passive: false });
+    return () => el.removeEventListener('touchstart', keepPageStill);
+  }, []);
   useEffect(() => {
     if (!frame.current || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
@@ -54,9 +77,13 @@ export function StarChart({ points, budget, floor, turns, selectedId, onSelect }
   const turnText = formatTurns(turns);
   const budgetLabel = `Budget ${budgetText}`;
   const scoreLabel = `AA ${floorText}+`;
-  const budgetWidth = Math.max(108, budgetLabel.length * 8 + 16);
-  const budgetLeft = Math.max(left, Math.min(right - budgetWidth, budgetX - budgetWidth / 2));
   const floorWidth = Math.max(64, scoreLabel.length * 8 + 16);
+  const floorLeft = right - floorWidth;
+  const budgetWidth = Math.min(right - left, Math.max(108, budgetLabel.length * 8 + 16));
+  const budgetRight = floorY - handleHeight / 2 < handleHeight && floorLeft - budgetWidth >= left
+    ? floorLeft
+    : right;
+  const budgetLeft = Math.max(left, Math.min(budgetRight - budgetWidth, budgetX - budgetWidth / 2));
   const labels = placeLabels(
     drawn.filter((p) => width >= 640 || p.selected || p.onFrontier).map((p) => ({
       ...p, r: p.selected ? 13 : p.r, charWidth: p.onFrontier ? 8.4 : 7.2,
@@ -75,6 +102,65 @@ export function StarChart({ points, budget, floor, turns, selectedId, onSelect }
   );
   const byId = new Map(drawn.map((p) => [p.id, p]));
   const inRange = drawn.filter((p) => p.inRange).length;
+
+  function slider(limit: 'budget' | 'score') {
+    const isBudget = limit === 'budget';
+    const scale = isBudget ? cost : score;
+    const value = isBudget ? budget : floor;
+    const onChange = isBudget ? onBudget : onFloor;
+    const [min, max] = scale.domain;
+    const clamp = (next: number) => Math.max(min, Math.min(max, next));
+    const endDrag = (event: PointerEvent<SVGGElement>) => {
+      if (drag.current?.pointerId === event.pointerId) drag.current = null;
+    };
+    return {
+      role: 'slider',
+      tabIndex: 0,
+      'aria-label': isBudget ? 'Budget' : 'Minimum AA index',
+      'aria-orientation': isBudget ? 'horizontal' as const : 'vertical' as const,
+      'aria-valuemin': min,
+      'aria-valuemax': max,
+      'aria-valuenow': clamp(value),
+      'aria-valuetext': isBudget ? budgetText : floorText,
+      onPointerDown(event: PointerEvent<SVGGElement>) {
+        if (event.button !== 0 || drag.current) return;
+        const handle = event.target instanceof Element && event.target.closest('.star-chart-limit-handle');
+        if (event.pointerType === 'touch' && !handle) return;
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        drag.current = { limit, pointerId: event.pointerId };
+        if (typeof event.currentTarget.setPointerCapture === 'function') {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+      },
+      onPointerMove(event: PointerEvent<SVGGElement>) {
+        if (drag.current?.limit !== limit || drag.current.pointerId !== event.pointerId) return;
+        const svg = event.currentTarget.ownerSVGElement;
+        if (!svg) return;
+        const rect = svg.getBoundingClientRect();
+        const pixels = isBudget ? event.clientX - rect.left : event.clientY - rect.top;
+        const next = scale.toValue(pixels);
+        onChange(clamp(isBudget ? roundBudget(next) : Math.round(next)));
+      },
+      onPointerUp: endDrag,
+      onPointerCancel: endDrag,
+      onLostPointerCapture: endDrag,
+      onKeyDown(event: KeyboardEvent<SVGGElement>) {
+        let next: number;
+        switch (event.key) {
+          case 'Home': next = min; break;
+          case 'End': next = max; break;
+          case 'ArrowUp':
+          case 'ArrowRight': next = isBudget ? stepBudget(clamp(value), 1) : Math.round(clamp(value)) + 1; break;
+          case 'ArrowDown':
+          case 'ArrowLeft': next = isBudget ? stepBudget(clamp(value), -1) : Math.round(clamp(value)) - 1; break;
+          default: return;
+        }
+        event.preventDefault();
+        onChange(clamp(next));
+      },
+    };
+  }
 
   return (
     <section className="star-chart">
@@ -125,7 +211,7 @@ export function StarChart({ points, budget, floor, turns, selectedId, onSelect }
               data-in-range={p.inRange}
               data-frontier={p.onFrontier}
               role="button"
-              tabIndex={0}
+              tabIndex={-1}
               aria-pressed={p.selected}
               aria-label={`${p.text}, AA index ${formatIndex(p.score)}, ${formatTotal(p.total)} for ${turnText} turns, ${p.inRange ? 'in range' : 'outside your limits'}`}
               onClick={(event) => {
@@ -177,15 +263,19 @@ export function StarChart({ points, budget, floor, turns, selectedId, onSelect }
               );
             })}
           </g>
-          <g className="star-chart-limit" data-limit="score">
-            <line x1={left} x2={right} y1={floorY} y2={floorY} />
-            <rect x={right - floorWidth} y={floorY - 12} width={floorWidth} height={24} rx={6} />
+          <g className="star-chart-limit" data-limit="score" {...slider('score')}>
+            <line className="star-chart-limit-rule" x1={left} x2={right} y1={floorY} y2={floorY} />
+            <line className="star-chart-limit-grab" x1={left} x2={right} y1={floorY} y2={floorY} />
+            <rect className="star-chart-limit-label" x={floorLeft} y={floorY - 12} width={floorWidth} height={24} rx={6} />
             <text x={right - floorWidth / 2} y={floorY + 5} textAnchor="middle">{scoreLabel}</text>
+            <rect className="star-chart-limit-handle" x={floorLeft} y={floorY - handleHeight / 2} width={floorWidth} height={handleHeight} />
           </g>
-          <g className="star-chart-limit" data-limit="budget">
-            <line x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} />
-            <rect x={budgetLeft} y={4} width={budgetWidth} height={24} rx={6} />
+          <g className="star-chart-limit" data-limit="budget" {...slider('budget')}>
+            <line className="star-chart-limit-rule" x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} />
+            <line className="star-chart-limit-grab" x1={budgetX} x2={budgetX} y1={top - 10} y2={bottom} />
+            <rect className="star-chart-limit-label" x={budgetLeft} y={4} width={budgetWidth} height={24} rx={6} />
             <text x={budgetLeft + budgetWidth / 2} y={21} textAnchor="middle">{budgetLabel}</text>
+            <rect className="star-chart-limit-handle" x={budgetLeft} y={0} width={budgetWidth} height={handleHeight} />
           </g>
         </svg>
       </div>

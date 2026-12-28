@@ -135,13 +135,46 @@
   pointer-events: none;
 }
 
-.star-chart-limit line {
+.star-chart-limit:focus {
+  outline: none;
+}
+
+.star-chart-limit-rule {
   stroke: var(--red);
   stroke-width: 2;
 }
 
-.star-chart-limit rect {
+.star-chart-limit-grab {
+  stroke: transparent;
+  stroke-width: 8;
+  pointer-events: stroke;
+}
+
+.star-chart-limit-label {
   fill: var(--red);
+}
+
+.star-chart-limit-handle {
+  fill: transparent;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.star-chart-limit[data-limit='budget'] {
+  cursor: ew-resize;
+}
+
+.star-chart-limit[data-limit='score'] {
+  cursor: ns-resize;
+}
+
+.star-chart-limit:focus-visible .star-chart-limit-label {
+  stroke: var(--gold);
+  stroke-width: 2;
+}
+
+.star-chart-limit:focus-visible .star-chart-limit-rule {
+  stroke: var(--gold);
 }
 
 .star-chart-limit text {

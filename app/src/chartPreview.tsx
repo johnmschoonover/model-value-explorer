@@ -4,24 +4,25 @@ import { StarChart } from './components/StarChart';
 import { models } from './lib/data';
 import { priceModels } from './lib/range';
 
-const inputs = { budget: 40, turns: 1_000, inputTokens: 30_000, cacheHitPct: 80, outputTokens: 2_000 };
-const floor = 45;
-const points = priceModels(models, 'cheapest', inputs, floor);
+const inputs = { turns: 1_000, inputTokens: 30_000, cacheHitPct: 80, outputTokens: 2_000 };
 
 function ChartPreview() {
+  const [budget, setBudget] = useState(40);
+  const [floor, setFloor] = useState(45);
   const [selectedId, setSelectedId] = useState<string | null>('google/gemini-helium');
+  const points = priceModels(models, 'cheapest', { ...inputs, budget }, floor);
   return (
     <>
       <header><h1>Model Value Explorer</h1></header>
       <main>
         <StarChart
           points={points}
-          budget={inputs.budget}
+          budget={budget}
           floor={floor}
           turns={inputs.turns}
           selectedId={selectedId}
-          onBudget={() => {}}
-          onFloor={() => {}}
+          onBudget={setBudget}
+          onFloor={setFloor}
           onSelect={setSelectedId}
         />
       </main>
