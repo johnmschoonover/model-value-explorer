@@ -33,17 +33,19 @@ export interface AppState extends BudgetInputs {
 
 export const MAX_PINS = 4;
 export const MAX_EXTRA = 8;
+export const MIN_BUDGET = 0.01;
+export const MAX_BUDGET = 1_000_000;
 
 export const DEFAULT_STATE: AppState = {
-  providerMode: 'nous',
+  providerMode: 'cheapest',
   chartMode: 'overlay',
   showPareto: true,
-  budget: 20,
+  budget: 40,
   turns: 1_000,
   inputTokens: 30_000,
-  cacheHitPct: 90,
+  cacheHitPct: 80,
   outputTokens: 2_000,
-  floor: 0,
+  floor: 45,
   search: '',
   sortKey: 'aaIndex',
   sortDir: 'desc',
@@ -53,7 +55,7 @@ export const DEFAULT_STATE: AppState = {
   extra: [],
 };
 
-const PROVIDER_MODES: ProviderMode[] = [...PROVIDERS, 'cheapest', 'all'];
+const PROVIDER_MODES: ProviderMode[] = [...PROVIDERS, 'cheapest'];
 const ROUTES: Route[] = [...PROVIDERS, 'custom'];
 const JOB_KEYS: JobKey[] = ['main', 'fast', 'fallback'];
 const CHART_MODES: ChartMode[] = ['overlay', 'panels'];
@@ -140,7 +142,7 @@ export function parseState(search: string): AppState {
     providerMode: oneOf(params.get('prov'), PROVIDER_MODES, DEFAULT_STATE.providerMode),
     chartMode: oneOf(params.get('chart'), CHART_MODES, DEFAULT_STATE.chartMode),
     showPareto: params.get('pareto') !== '0',
-    budget: numParam(params, 'budget', DEFAULT_STATE.budget, 0.01, 1_000_000),
+    budget: numParam(params, 'budget', DEFAULT_STATE.budget, MIN_BUDGET, MAX_BUDGET),
     turns: numParam(params, 'turns', DEFAULT_STATE.turns, 1, 1_000_000_000),
     inputTokens: numParam(params, 'in', DEFAULT_STATE.inputTokens, 0, 100_000_000),
     cacheHitPct: numParam(params, 'cache', DEFAULT_STATE.cacheHitPct, 0, 100),

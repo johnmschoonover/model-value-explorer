@@ -14,14 +14,23 @@ describe('parseState', () => {
   it('empty query → defaults', () => {
     expect(parseState('')).toEqual(DEFAULT_STATE);
     expect(parseState('?')).toEqual(DEFAULT_STATE);
+    expect(parseState('')).toMatchObject({
+      providerMode: 'cheapest',
+      budget: 40,
+      turns: 1_000,
+      inputTokens: 30_000,
+      cacheHitPct: 80,
+      outputTokens: 2_000,
+      floor: 45,
+    });
   });
 
-  it('parses a full query', () => {
+  it('parses a full query, mapping the old All provider to Cheapest', () => {
     const state = parseState(
       '?prov=all&chart=panels&pareto=0&budget=100&turns=2500&in=50000&cache=50&out=5000&floor=40&q=gpt&sort=turnCost&dir=asc&pin=a/b,c/d',
     );
     expect(state).toEqual({
-      providerMode: 'all',
+      providerMode: 'cheapest',
       chartMode: 'panels',
       showPareto: false,
       budget: 100,
@@ -70,7 +79,7 @@ describe('URL state round-trip', () => {
     DEFAULT_STATE,
     {
       ...DEFAULT_STATE,
-      providerMode: 'all',
+      providerMode: 'openrouter',
       chartMode: 'panels',
       showPareto: false,
       budget: 12.5,
@@ -117,9 +126,9 @@ describe('URL state round-trip', () => {
 describe('replaceUrl', () => {
   it('writes the query string into the location without navigating', () => {
     window.history.replaceState(null, '', '/');
-    replaceUrl({ ...DEFAULT_STATE, providerMode: 'all', pinned: ['x/y'] });
+    replaceUrl({ ...DEFAULT_STATE, providerMode: 'google', pinned: ['x/y'] });
     const params = new URLSearchParams(window.location.search);
-    expect(params.get('prov')).toBe('all');
+    expect(params.get('prov')).toBe('google');
     expect(params.get('pin')).toBe('x/y');
     expect(window.location.pathname).toBe('/');
   });
