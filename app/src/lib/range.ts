@@ -33,7 +33,7 @@ export function cheapestProvider(m: ModelRecord, inputs: BudgetInputs): Provider
 }
 
 /**
- * Price every scored model — 'cheapest' and 'all' price on the cheapest provider,
+ * Price every scored model — 'cheapest' prices on the cheapest provider,
  * a single provider on its own price. Unscored models, unpriced models and totals
  * a log axis cannot show (<= 0) are left out. inRange marks the budget and floor
  * limits; onFrontier is the Pareto frontier of the in-range models only.
@@ -47,8 +47,7 @@ export function priceModels(
   const candidates: { entry: PricedModel; point: FrontierPoint }[] = [];
   for (const m of models) {
     if (m.aa_index === null) continue;
-    const provider =
-      mode === 'all' || mode === 'cheapest' ? cheapestProvider(m, inputs) : mode;
+    const provider = mode === 'cheapest' ? cheapestProvider(m, inputs) : mode;
     if (provider === null) continue;
     const per = turnCost(m.provider_pricing?.[provider] ?? null, inputs);
     if (per === null) continue;

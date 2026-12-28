@@ -44,8 +44,7 @@ export interface JobSlot {
   route: Route;
 }
 
-export type ProviderMode = ProviderKey | 'cheapest' | 'all';
-export type ChartMode = 'overlay' | 'panels';
+export type ProviderMode = ProviderKey | 'cheapest';
 
 /** The budget-calculator knobs. */
 export interface BudgetInputs {
@@ -120,7 +119,7 @@ export const PROVIDER_ACCESS: Record<ProviderKey, ProviderAccess> = {
 
 export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter', 'google'];
 
-/** 'all', 'cheapest' or the single selected provider — the providers a ProviderMode displays. */
+/** 'cheapest' or the single selected provider — the providers a ProviderMode displays. */
 export function providersInMode(mode: ProviderMode): ProviderKey[] {
-  return mode === 'all' || mode === 'cheapest' ? PROVIDERS : [mode];
+  return mode === 'cheapest' ? PROVIDERS : [mode];
 }

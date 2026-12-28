@@ -1,21 +1,19 @@
-import { pointsPerDollar, resolveCacheReadPrice, totalCost, turnCost, turnsPerBudget } from './calc';
+import { pointsPerDollar, resolveCacheReadPrice, totalCost, turnCost } from './calc';
 import { displayName } from './names';
 import { cheapestProvider } from './range';
 import type { SortDir, SortKey } from './urlState';
-import { PROVIDERS, type BudgetInputs, type ModelRecord, type ProviderKey, type ProviderMode } from './types';
+import { type BudgetInputs, type ModelRecord, type ProviderKey, type ProviderMode } from './types';
 
-/** One table row. In "all" mode there is one row per (model, provider) pair. */
+/** One table row, with the provider whose price it shows. */
 export interface ModelRow {
   key: string;
   model: ModelRecord;
-  /** null only if the row has no provider context (never in practice — single mode always names the provider) */
   provider: ProviderKey;
   priceIn: number | null;
   priceOut: number | null;
   cacheRead: number | null;
   turnCost: number | null;
   totalCost: number | null;
-  turnsPerBudget: number | null;
   pointsPerDollar: number | null;
 }
 
@@ -23,8 +21,6 @@ export interface ModelRow {
  * Build table rows from the scored models (every model with an aa_index).
  * - Single-provider mode: one row per scored model; price/turn cells are null
  *   ("—") when the model is not offered on that provider.
- * - "all" mode: one row per (model, provider) with a price; models without a
- *   price on a provider simply get no row for it.
  * - "cheapest" mode: one row per scored model, on its cheapest provider.
  */
 export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: BudgetInputs): ModelRow[] {
@@ -32,9 +28,7 @@ export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: Bud
   for (const m of models) {
     if (m.aa_index === null) continue;
     let providers: ProviderKey[];
-    if (mode === 'all') {
-      providers = PROVIDERS.filter((p) => m.provider_pricing?.[p] != null);
-    } else if (mode === 'cheapest') {
+    if (mode === 'cheapest') {
       const cheapest = cheapestProvider(m, inputs);
       providers = cheapest === null ? [] : [cheapest];
     } else {
@@ -52,7 +46,6 @@ export function buildRows(models: ModelRecord[], mode: ProviderMode, inputs: Bud
         cacheRead: resolveCacheReadPrice(price),
         turnCost: cost,
         totalCost: totalCost(cost, inputs.turns),
-        turnsPerBudget: turnsPerBudget(inputs.budget, cost),
         pointsPerDollar: pointsPerDollar(m.aa_index, cost),
       });
     }
@@ -91,8 +84,6 @@ export function sortRows(rows: ModelRow[], key: SortKey, dir: SortDir): ModelRow
         return r.turnCost;
       case 'totalCost':
         return r.totalCost;
-      case 'turnsPerBudget':
-        return r.turnsPerBudget;
       case 'pointsPerDollar':
         return r.pointsPerDollar;
       case 'contextWindow':

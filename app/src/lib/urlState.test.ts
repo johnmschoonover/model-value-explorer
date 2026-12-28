@@ -31,8 +31,6 @@ describe('parseState', () => {
     );
     expect(state).toEqual({
       providerMode: 'cheapest',
-      chartMode: 'panels',
-      showPareto: false,
       budget: 100,
       turns: 2_500,
       inputTokens: 50_000,
@@ -52,7 +50,6 @@ describe('parseState', () => {
   it('tolerates junk: invalid enums and numbers fall back to defaults', () => {
     const state = parseState('?prov=nope&chart=weird&budget=abc&cache=150&floor=-5&sort=bogus&dir=sideways');
     expect(state.providerMode).toBe(DEFAULT_STATE.providerMode);
-    expect(state.chartMode).toBe(DEFAULT_STATE.chartMode);
     expect(state.budget).toBe(DEFAULT_STATE.budget);
     expect(state.cacheHitPct).toBe(DEFAULT_STATE.cacheHitPct);
     expect(state.floor).toBe(DEFAULT_STATE.floor);
@@ -80,8 +77,6 @@ describe('URL state round-trip', () => {
     {
       ...DEFAULT_STATE,
       providerMode: 'openrouter',
-      chartMode: 'panels',
-      showPareto: false,
       budget: 12.5,
       turns: 40,
       inputTokens: 123_456,
@@ -89,7 +84,7 @@ describe('URL state round-trip', () => {
       outputTokens: 7_777,
       floor: 62,
       search: 'gpt-5.5 pro (reasoning)',
-      sortKey: 'turnsPerBudget',
+      sortKey: 'totalCost',
       sortDir: 'asc',
       pinned: ['openai/gpt-5.5', 'anthropic/claude-x', 'a/b', 'c/d'],
     },

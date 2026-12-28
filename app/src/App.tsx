@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CompareStrip } from './components/CompareStrip';
 import { ControlBar } from './components/ControlBar';
 import { ModelTable } from './components/ModelTable';
-import { FreshnessBanner } from './components/ProviderSelector';
+import { FreshnessBanner } from './components/FreshnessBanner';
 import { RangePanel, defaultSelection } from './components/RangePanel';
 import { StarChart } from './components/StarChart';
 import { manifest, models, scoredModels } from './lib/data';
@@ -176,11 +176,9 @@ export default function App() {
           />
           <ModelTable
             rows={rows}
-            providerMode={providerMode}
             search={state.search}
             onSearch={(v) => patch({ search: v })}
-            floor={floor}
-            onFloor={(v) => patch({ floor: v })}
+            turns={turns}
             sortKey={state.sortKey}
             sortDir={state.sortDir}
             onSort={onSort}

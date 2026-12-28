@@ -36,12 +36,6 @@ export function turnCost(price: ProviderPrice | null | undefined, inputs: Budget
   );
 }
 
-/** turns_per_budget = budget / turn_cost. Null when cost is missing or non-positive. */
-export function turnsPerBudget(budget: number, cost: number | null): number | null {
-  if (cost === null || !(cost > 0)) return null;
-  return Math.max(0, budget) / cost;
-}
-
 /** points_per_dollar = aa_index / turn_cost. */
 export function pointsPerDollar(aaIndex: number | null, cost: number | null): number | null {
   if (aaIndex === null || cost === null || !(cost > 0)) return null;

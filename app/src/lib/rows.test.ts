@@ -54,24 +54,13 @@ describe('buildRows', () => {
     const rows = buildRows([nousOnly], 'nous', inputs);
     expect(rows).toHaveLength(1);
     expect(rows[0].turnCost).toBeNull();
-    expect(rows[0].turnsPerBudget).toBeNull();
+    expect(rows[0].totalCost).toBeNull();
     expect(rows[0].pointsPerDollar).toBeNull();
-  });
-
-  it('all mode: one row per (model, provider) with a price', () => {
-    const rows = buildRows([alpha, beta], 'all', inputs);
-    // alpha has both providers → 2 rows; beta only nous → 1 row
-    expect(rows).toHaveLength(3);
-    expect(rows.map((r) => `${r.model.id}:${r.provider}`)).toEqual([
-      'acme/alpha:nous',
-      'acme/alpha:openrouter',
-      'acme/beta:nous',
-    ]);
   });
 
   it('skips models without an aa_index', () => {
     const unscored = model({ id: 'x/unscored', aa_index: null });
-    expect(buildRows([unscored], 'all', inputs)).toHaveLength(0);
+    expect(buildRows([unscored], 'nous', inputs)).toHaveLength(0);
   });
 });
 
@@ -99,15 +88,14 @@ describe('buildRows — cheapest mode and totals', () => {
 });
 
 describe('filterRows — capability floor', () => {
-  const rows = buildRows([alpha, beta], 'all', inputs);
+  const rows = buildRows([alpha, beta], 'cheapest', inputs);
 
   it('floor 0 keeps everything', () => {
-    expect(filterRows(rows, { search: '', floor: 0 })).toHaveLength(3);
+    expect(filterRows(rows, { search: '', floor: 0 })).toHaveLength(2);
   });
 
   it('floor above a model index drops that model', () => {
     const kept = filterRows(rows, { search: '', floor: 60 });
-    // alpha (50) is dropped; beta (70) has only Nous pricing → 1 row
     expect(kept).toHaveLength(1);
     expect(kept.every((r) => r.model.aa_index === 70)).toBe(true);
   });
@@ -118,14 +106,14 @@ describe('filterRows — capability floor', () => {
   });
 
   it('search matches id or display name, case-insensitively', () => {
-    expect(filterRows(rows, { search: 'ALPHA', floor: 0 })).toHaveLength(2);
+    expect(filterRows(rows, { search: 'ALPHA', floor: 0 })).toHaveLength(1);
     expect(filterRows(rows, { search: 'acme/beta', floor: 0 })).toHaveLength(1);
     expect(filterRows(rows, { search: 'zzz', floor: 0 })).toHaveLength(0);
   });
 });
 
 describe('sortRows', () => {
-  const rows = buildRows([alpha, beta], 'all', inputs);
+  const rows = buildRows([alpha, beta], 'cheapest', inputs);
 
   it('sorts numeric columns descending and ascending', () => {
     const desc = sortRows(rows, 'aaIndex', 'desc');

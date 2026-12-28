@@ -2,7 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import { manifest, scoredModels } from './lib/data';
+import { totalCost, turnCost } from './lib/calc';
+import { manifest, models, scoredModels } from './lib/data';
+import { formatTotal } from './lib/format';
+import { buildRows } from './lib/rows';
+import { PROVIDERS, PROVIDER_LABELS, type BudgetInputs } from './lib/types';
 
 const astra = 'openai/gpt-6.3-astra';
 
@@ -145,6 +149,78 @@ describe('App', () => {
     expect(value('Price from')).toBe('cheapest');
     expect(chartPoints().length).toBeGreaterThan(0);
     expect(new Set(tableRows().map((row) => row.dataset.rowId)).size).toBe(tableRows().length);
+  });
+
+  it('old links with removed settings still open', async () => {
+    open('?prov=all&chart=panels&pareto=0&sort=turnsPerBudget&floor=0');
+    render(<App />);
+    expect(value('Price from')).toBe('cheapest');
+    expect(chartPoints().length).toBeGreaterThan(0);
+    expect(tableRows()).toHaveLength(scoredModels.length);
+    expect(document.querySelector('th[aria-sort="descending"]')?.textContent).toContain('AA index');
+    const link = await copyLink();
+    expect(link.searchParams.get('prov')).toBe('cheapest');
+    expect(link.searchParams.get('sort')).toBe('aaIndex');
+    expect(link.searchParams.has('chart')).toBe(false);
+    expect(link.searchParams.has('pareto')).toBe(false);
+  });
+
+  it('the total cost column follows the number of turns', () => {
+    const inputs: BudgetInputs = {
+      budget: 40,
+      turns: 250,
+      inputTokens: 30_000,
+      cacheHitPct: 80,
+      outputTokens: 2_000,
+    };
+    open('?floor=0&turns=250');
+    const { unmount } = render(<App />);
+    expect(screen.getByRole('button', { name: 'Cost of 250 turns' })).toBeTruthy();
+    const first = tableRows()[0];
+    const id = first.dataset.rowId ?? '';
+    const model = models.find((m) => m.id === id)!;
+    const at250 = buildRows([model], 'cheapest', inputs)[0];
+    expect(first.querySelector('td[data-col="totalCost"]')?.textContent).toBe(formatTotal(at250.totalCost));
+    unmount();
+
+    open('?floor=0&turns=500');
+    render(<App />);
+    expect(screen.getByRole('button', { name: 'Cost of 500 turns' })).toBeTruthy();
+    const row = tableRows().find((r) => r.dataset.rowId === id)!;
+    const at500 = buildRows([model], 'cheapest', { ...inputs, turns: 500 })[0];
+    expect(row.querySelector('td[data-col="totalCost"]')?.textContent).toBe(formatTotal(at500.totalCost));
+    expect(formatTotal(at500.totalCost)).not.toBe(formatTotal(at250.totalCost));
+  });
+
+  it('the comparison strip shows the total cost for each provider', () => {
+    const inputs: BudgetInputs = {
+      budget: 40,
+      turns: 250,
+      inputTokens: 30_000,
+      cacheHitPct: 80,
+      outputTokens: 2_000,
+    };
+    open(`?pin=${astra}&turns=250`);
+    render(<App />);
+    const card = comparison(astra)!;
+    expect(card).toBeDefined();
+    const model = models.find((m) => m.id === astra)!;
+    for (const provider of PROVIDERS) {
+      const block = Array.from(card.querySelectorAll('.compare-provider')).find(
+        (el) => el.querySelector('h4')?.textContent === PROVIDER_LABELS[provider],
+      );
+      expect(block, provider).toBeDefined();
+      const price = model.provider_pricing?.[provider] ?? null;
+      if (price == null) {
+        expect(block?.textContent).toContain(`Not offered on ${PROVIDER_LABELS[provider]}.`);
+        continue;
+      }
+      const dt = Array.from(block!.querySelectorAll('dt')).find((el) => el.textContent === 'Cost of 250 turns');
+      expect(dt, provider).toBeDefined();
+      expect(dt!.parentElement?.querySelector('dd')?.textContent).toBe(
+        formatTotal(totalCost(turnCost(price, inputs), inputs.turns)),
+      );
+    }
   });
 
   it('changing the budget updates the chart, the list and the summary together', () => {

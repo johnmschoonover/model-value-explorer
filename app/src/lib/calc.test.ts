@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointsPerDollar, resolveCacheReadPrice, totalCost, turnCost, turnsPerBudget } from './calc';
+import { pointsPerDollar, resolveCacheReadPrice, totalCost, turnCost } from './calc';
 import type { BudgetInputs, ProviderPrice } from './types';
 
 const baseInputs: BudgetInputs = {
@@ -79,18 +79,12 @@ describe('resolveCacheReadPrice', () => {
   });
 });
 
-describe('turnsPerBudget / pointsPerDollar', () => {
-  it('turns_per_budget = budget / turn_cost', () => {
-    expect(turnsPerBudget(20, 0.04)).toBe(500);
-  });
-
+describe('pointsPerDollar', () => {
   it('points_per_dollar = aa_index / turn_cost', () => {
     expect(pointsPerDollar(50, 0.04)).toBe(1250);
   });
 
   it('guards against null and non-positive cost', () => {
-    expect(turnsPerBudget(20, null)).toBeNull();
-    expect(turnsPerBudget(20, 0)).toBeNull();
     expect(pointsPerDollar(null, 0.04)).toBeNull();
     expect(pointsPerDollar(50, 0)).toBeNull();
   });

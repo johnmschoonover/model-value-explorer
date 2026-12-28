@@ -1,4 +1,4 @@
-import type { BudgetInputs, ChartMode, JobKey, JobSlot, ProviderMode, Route } from './types';
+import type { BudgetInputs, JobKey, JobSlot, ProviderMode, Route } from './types';
 import { PROVIDERS } from './types';
 
 export type SortKey =
@@ -8,7 +8,6 @@ export type SortKey =
   | 'priceOut'
   | 'turnCost'
   | 'totalCost'
-  | 'turnsPerBudget'
   | 'pointsPerDollar'
   | 'contextWindow';
 
@@ -17,8 +16,6 @@ export type SortDir = 'asc' | 'desc';
 /** Everything the app needs to restore a view from a copied link. */
 export interface AppState extends BudgetInputs {
   providerMode: ProviderMode;
-  chartMode: ChartMode;
-  showPareto: boolean;
   /** capability floor on the AA index, 0–100 */
   floor: number;
   search: string;
@@ -38,8 +35,6 @@ export const MAX_BUDGET = 1_000_000;
 
 export const DEFAULT_STATE: AppState = {
   providerMode: 'cheapest',
-  chartMode: 'overlay',
-  showPareto: true,
   budget: 40,
   turns: 1_000,
   inputTokens: 30_000,
@@ -58,7 +53,6 @@ export const DEFAULT_STATE: AppState = {
 const PROVIDER_MODES: ProviderMode[] = [...PROVIDERS, 'cheapest'];
 const ROUTES: Route[] = [...PROVIDERS, 'custom'];
 const JOB_KEYS: JobKey[] = ['main', 'fast', 'fallback'];
-const CHART_MODES: ChartMode[] = ['overlay', 'panels'];
 const SORT_KEYS: SortKey[] = [
   'name',
   'aaIndex',
@@ -66,7 +60,6 @@ const SORT_KEYS: SortKey[] = [
   'priceOut',
   'turnCost',
   'totalCost',
-  'turnsPerBudget',
   'pointsPerDollar',
   'contextWindow',
 ];
@@ -140,8 +133,6 @@ export function parseState(search: string): AppState {
   ).slice(0, MAX_PINS);
   return {
     providerMode: oneOf(params.get('prov'), PROVIDER_MODES, DEFAULT_STATE.providerMode),
-    chartMode: oneOf(params.get('chart'), CHART_MODES, DEFAULT_STATE.chartMode),
-    showPareto: params.get('pareto') !== '0',
     budget: numParam(params, 'budget', DEFAULT_STATE.budget, MIN_BUDGET, MAX_BUDGET),
     turns: numParam(params, 'turns', DEFAULT_STATE.turns, 1, 1_000_000_000),
     inputTokens: numParam(params, 'in', DEFAULT_STATE.inputTokens, 0, 100_000_000),
@@ -162,8 +153,6 @@ export function parseState(search: string): AppState {
 export function serializeState(state: AppState): string {
   const p = new URLSearchParams();
   p.set('prov', state.providerMode);
-  p.set('chart', state.chartMode);
-  p.set('pareto', state.showPareto ? '1' : '0');
   p.set('budget', String(state.budget));
   p.set('turns', String(state.turns));
   p.set('in', String(state.inputTokens));
