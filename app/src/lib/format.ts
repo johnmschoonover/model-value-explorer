@@ -6,8 +6,8 @@ export function humanizeDuration(ms: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-export function updatedAgo(iso: string, nowMs: number): string {
-  const t = Date.parse(iso);
+export function updatedAgo(iso: string | null, nowMs: number): string {
+  const t = Date.parse(iso ?? '');
   if (Number.isNaN(t)) return 'unknown';
   const diff = nowMs - t;
   if (diff < 3_600_000) return 'just now';
@@ -15,16 +15,22 @@ export function updatedAgo(iso: string, nowMs: number): string {
   return `${humanizeDuration(diff)} ago`;
 }
 
-export function refreshesIn(iso: string, nowMs: number): string {
-  const t = Date.parse(iso);
+export function refreshesIn(iso: string | null, nowMs: number): string {
+  const t = Date.parse(iso ?? '');
   if (Number.isNaN(t)) return 'unknown';
   const diff = t - nowMs;
   if (diff <= 0) return 'due now';
   return `in ${humanizeDuration(diff)}`;
 }
 
+/** The oldest readable date, or null when there is none. */
+export function oldestDate(isoDates: (string | null)[]): Date | null {
+  const times = isoDates.map((iso) => Date.parse(iso ?? '')).filter((t) => !Number.isNaN(t));
+  return times.length === 0 ? null : new Date(Math.min(...times));
+}
+
 /** e.g. "Nous pricing: updated 2h ago · refreshes in 22h" */
-export function freshnessLine(label: string, fetchedAt: string, expiresAt: string, nowMs: number): string {
+export function freshnessLine(label: string, fetchedAt: string | null, expiresAt: string | null, nowMs: number): string {
   return `${label}: updated ${updatedAgo(fetchedAt, nowMs)} · refreshes ${refreshesIn(expiresAt, nowMs)}`;
 }
 

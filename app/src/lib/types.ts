@@ -20,8 +20,9 @@ export interface ModelRecord {
 
 export interface SourceMeta {
   count: number;
-  expires_at: string;
-  fetched_at: string;
+  expires_at: string | null;
+  /** null when the source has never been fetched */
+  fetched_at: string | null;
   status: string;
   ttl_hours: number;
   with_numeric_index?: number;

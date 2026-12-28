@@ -7,7 +7,7 @@ import { FreshnessBanner } from './components/FreshnessBanner';
 import { RangePanel, defaultSelection } from './components/RangePanel';
 import { StarChart } from './components/StarChart';
 import { manifest, models, scoredModels } from './lib/data';
-import { formatTotal } from './lib/format';
+import { formatTotal, oldestDate } from './lib/format';
 import { cheapestProvider, priceModels, type PricedModel } from './lib/range';
 import { pipelineRows } from './lib/rows';
 import type { JobKey, JobSlot } from './lib/types';
@@ -24,9 +24,7 @@ import {
 const PANEL_TABS = ['range', 'use'] as const;
 type PanelTab = (typeof PANEL_TABS)[number];
 
-const oldestSource = new Date(Math.min(
-  ...Object.values(manifest.sources).map((source) => Date.parse(source.fetched_at)),
-));
+const oldestSource = oldestDate(Object.values(manifest.sources).map((source) => source.fetched_at));
 const dataDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
 
 function clampBudget(budget: number): number {
@@ -142,7 +140,13 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <h1>Model Value Explorer</h1>
-        <p className="data-date">Oldest data from <time dateTime={oldestSource.toISOString()}>{dataDate.format(oldestSource)}</time></p>
+        <p className="data-date">
+          {oldestSource ? (
+            <>Oldest data from <time dateTime={oldestSource.toISOString()}>{dataDate.format(oldestSource)}</time></>
+          ) : (
+            'Data date unknown'
+          )}
+        </p>
         <div className="header-actions">
           <button type="button" className="copy-button" onClick={clearLimits}>Clear limits</button>
           <button type="button" className="copy-button" onClick={copyLink}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTotal } from './format';
+import { formatTotal, oldestDate } from './format';
 
 describe('formatTotal', () => {
   it.each([
@@ -19,4 +19,9 @@ describe('formatTotal', () => {
     expect(formatTotal(null)).toBe('—');
     expect(formatTotal(Number.NaN)).toBe('—');
   });
+});
+
+it('the oldest date skips sources that were never fetched', () => {
+  expect(oldestDate(['2026-12-27T10:00:00Z', null, '2026-12-26T10:00:00Z'])?.toISOString()).toBe('2026-12-26T10:00:00.000Z');
+  expect(oldestDate([null, 'not a date'])).toBeNull();
 });

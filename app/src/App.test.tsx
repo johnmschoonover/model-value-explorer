@@ -137,7 +137,7 @@ describe('App', () => {
     expect(value('Output tokens')).toBe('2000');
     expect(value('Minimum AA index')).toBe('45');
     expect(chartPoints().some((p) => p.getAttribute('aria-pressed') === 'true')).toBe(true);
-    const oldest = new Date(Math.min(...Object.values(manifest.sources).map((source) => Date.parse(source.fetched_at))));
+    const oldest = new Date(Math.min(...Object.values(manifest.sources).map((source) => Date.parse(source.fetched_at ?? ''))));
     const time = within(screen.getByText('Oldest data from', { exact: false })).getByRole('time');
     expect(time.getAttribute('datetime')).toBe(oldest.toISOString());
     expect(time.textContent).toBe(oldest.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' }));
