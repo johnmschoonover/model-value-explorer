@@ -145,6 +145,35 @@ describe('StarChart', () => {
     }));
   }
 
+  it('selects a visible dot under a limit grab on a click or tap, but not a drag', () => {
+    const onSelect = vi.fn();
+    const onFloor = vi.fn();
+    const { container } = render(<StarChart {...defaults} floor={50} onSelect={onSelect} onFloor={onFloor} />);
+    const floor = slider('Minimum AA index');
+    const grab = floor.querySelector('.star-chart-limit-grab')!;
+    const point = dot(container, 'Mid');
+    const center = { clientX: 20 + Number(point.getAttribute('cx')), clientY: 30 + Number(point.getAttribute('cy')) };
+    for (const pointerType of ['mouse', 'touch']) {
+      const press = { ...center, pointerType };
+      pointer(grab, 'pointerdown', press);
+      pointer(grab, 'pointermove', { ...press, clientY: press.clientY - 1 });
+      pointer(grab, 'pointerup', press);
+    }
+    expect(onSelect.mock.calls).toEqual([['Mid'], ['Mid']]);
+    expect(onFloor).not.toHaveBeenCalled();
+
+    pointer(grab, 'pointerdown', center);
+    pointer(floor, 'pointermove', { ...center, clientY: center.clientY - 40 });
+    pointer(floor, 'pointerup', center);
+    expect(onFloor.mock.calls).toEqual([[55]]);
+    expect(onSelect).toHaveBeenCalledTimes(2);
+
+    pointer(grab, 'pointerdown', { ...center, pointerType: 'touch' });
+    pointer(grab, 'pointercancel', { ...center, pointerType: 'touch' });
+    pointer(grab, 'pointerup', { ...center, pointerType: 'touch' });
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
   it('dragging the budget line reports the value under the pointer', () => {
     const onBudget = vi.fn();
     render(<StarChart {...defaults} onBudget={onBudget} />);
