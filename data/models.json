@@ -1312,7 +1312,7 @@
   }
  },
  {
-  "aa_index": null,
+  "aa_index": 28.911218,
   "context_window": 1024000,
   "id": "baidu/ernie-5.5-flash-preview",
   "modalities": [
@@ -4237,7 +4237,7 @@
   }
  },
  {
-  "aa_index": null,
+  "aa_index": 6.061905,
   "context_window": 131072,
   "id": "meta/muse-glimmer-30b",
   "modalities": [
@@ -4737,7 +4737,7 @@
   }
  },
  {
-  "aa_index": null,
+  "aa_index": 33.523643,
   "context_window": 1048576,
   "id": "mistralai/mistral-5-nano",
   "modalities": [
@@ -4821,7 +4821,7 @@
   }
  },
  {
-  "aa_index": null,
+  "aa_index": 24.403918,
   "context_window": 1048576,
   "id": "mistralai/mistral-large-4-0",
   "modalities": [
@@ -10206,7 +10206,7 @@
   }
  },
  {
-  "aa_index": null,
+  "aa_index": 22.250599,
   "context_window": 1048576,
   "id": "tencent/hy4-flash",
   "modalities": [

@@ -172,11 +172,13 @@ no further change.
   `null`, and `data/models.json` keeps `aa_index: null`. **Never invent a score.** Null means
   "unscored", not zero, and unscored models must be excluded from index-driven charts.
 - AA slugs map onto provider model ids by normalising both sides (lowercase, drop everything that
-  is not alphanumeric) and comparing against the part after `/` in the model id. Five slugs need
+  is not alphanumeric) and comparing against the part after `/` in the model id. Ten slugs need
   an explicit table (`AA_SLUG_MODEL_OVERRIDES` in `scripts/refresh.py`):
   `mistral-5-0-flash → mistralai/mistral-5-flash`, `amazon-ergo → amazon/ergo-1.0`,
   `reflection-beam → reflection/beam-1.0-501b-a23b`, `tencent-hy4 → tencent/hy4`,
-  `deepseek-v4-1-flash → deepseek/deepseek-v4.1-flash-1214`.
+  `tencent-hy4-flash → tencent/hy4-flash`, `mistral-5-0-nano → mistralai/mistral-5-nano`,
+  `mistral-large-4 → mistralai/mistral-large-4-0`, `ernie-5-5-flash → baidu/ernie-5.5-flash-preview`,
+  `muse-glimmer → meta/muse-glimmer-30b`, `deepseek-v4-1-flash → deepseek/deepseek-v4.1-flash-1214`.
 - AA reuses an undated page for the newest dated build of a model. When the entry's name carries a
   build number that the matched id does not, the refresh prints a warning: update the table.
 - `muse-wonder-full` is deliberately skipped: AA lists both it and `muse-wonder` while Nous
@@ -215,8 +217,8 @@ no further change.
 - `context_window` and `modalities` come from OpenRouter (Nous publishes neither); `null` when the
   model is not listed there.
 - `aa_index` is `null` unless AA publishes a numeric index for the model (see the mapping rules
-  above). Expect most models to be unscored: on 2026-12-27, 513 of the 553 records carry
-  `aa_index: null` and only 40 have a number.
+  above). Expect most models to be unscored: on 2026-12-28, 508 of the 553 records carry
+  `aa_index: null` and only 45 have a number.
 
 `data/manifest.json`:
 

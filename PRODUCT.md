@@ -43,7 +43,7 @@ time.
 - Every price is USD per 1,000,000 tokens. Absent is not zero: a missing cache price
   means "no cache discount" and falls back to the input price.
 - A null `aa_index` means unscored, never zero. The large majority of records are
-  unscored (513 of 553 at the 2026-12-27 refresh); unscored models must be excluded
+  unscored (508 of 553 on 2026-12-28); unscored models must be excluded
   from index-driven charts, and no score may ever be invented.
 - Static build only: data is bundled at build time and the page never calls the
   network. Cache age is shown in the UI ("updated 2h ago").

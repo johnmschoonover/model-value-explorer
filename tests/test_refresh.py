@@ -518,6 +518,11 @@ class SlugNormalisation(unittest.TestCase):
                 "amazon-ergo": "amazon/ergo-1.0",
                 "reflection-beam": "reflection/beam-1.0-501b-a23b",
                 "tencent-hy4": "tencent/hy4",
+                "tencent-hy4-flash": "tencent/hy4-flash",
+                "mistral-5-0-nano": "mistralai/mistral-5-nano",
+                "mistral-large-4": "mistralai/mistral-large-4-0",
+                "ernie-5-5-flash": "baidu/ernie-5.5-flash-preview",
+                "muse-glimmer": "meta/muse-glimmer-30b",
                 "deepseek-v4-1-flash": "deepseek/deepseek-v4.1-flash-1214",
             },
         )

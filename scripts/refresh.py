@@ -133,12 +133,17 @@ AA_INDEX_RE = re.compile(r'"intelligenceIndex"\s*:\s*(null|-?[0-9]+(?:\.[0-9]+)?
 AA_SLUG_TOKEN_RE = re.compile(r"[A-Za-z0-9._\-]")
 
 # AA slug -> provider model id, for the cases where AA's slug does not normalise onto the
-# model part of any provider id (verified against live data on 2026-12-27).
+# model part of any provider id (verified against live data on 2026-12-28).
 AA_SLUG_MODEL_OVERRIDES = {
     "mistral-5-0-flash": "mistralai/mistral-5-flash",
     "amazon-ergo": "amazon/ergo-1.0",
     "reflection-beam": "reflection/beam-1.0-501b-a23b",
     "tencent-hy4": "tencent/hy4",
+    "tencent-hy4-flash": "tencent/hy4-flash",
+    "mistral-5-0-nano": "mistralai/mistral-5-nano",
+    "mistral-large-4": "mistralai/mistral-large-4-0",
+    "ernie-5-5-flash": "baidu/ernie-5.5-flash-preview",
+    "muse-glimmer": "meta/muse-glimmer-30b",
     # AA's undated page follows DeepSeek's newest build; the undated provider id stays on 0910.
     "deepseek-v4-1-flash": "deepseek/deepseek-v4.1-flash-1214",
 }
