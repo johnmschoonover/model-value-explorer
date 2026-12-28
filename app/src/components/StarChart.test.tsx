@@ -174,6 +174,24 @@ describe('StarChart', () => {
     expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
+  it('selects a visible dot under the transparent padding of a limit handle', () => {
+    const onSelect = vi.fn();
+    const onFloor = vi.fn();
+    const { container } = render(<StarChart {...defaults} floor={48} onSelect={onSelect} onFloor={onFloor} points={[
+      priced('Low', 5, 28, false, false), priced('Right', 100, 50, false, false),
+    ]} />);
+    const floor = slider('Minimum AA index');
+    const handle = floor.querySelector('.star-chart-limit-handle')!;
+    const point = dot(container, 'Right');
+    const press = {
+      clientX: 20 + Number(point.getAttribute('cx')), clientY: 30 + Number(point.getAttribute('cy')), pointerType: 'touch',
+    };
+    pointer(handle, 'pointerdown', press);
+    pointer(handle, 'pointerup', press);
+    expect(onSelect.mock.calls).toEqual([['Right']]);
+    expect(onFloor).not.toHaveBeenCalled();
+  });
+
   it('dragging the budget line reports the value under the pointer', () => {
     const onBudget = vi.fn();
     render(<StarChart {...defaults} onBudget={onBudget} />);
