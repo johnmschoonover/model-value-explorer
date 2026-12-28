@@ -83,6 +83,11 @@ function numParam(
   return v;
 }
 
+function wholeParam(params: URLSearchParams, key: string, fallback: number, min: number, max: number): number {
+  const v = numParam(params, key, fallback, min, max);
+  return Number.isInteger(v) ? v : fallback;
+}
+
 function parseJob(raw: string | null): JobSlot | null {
   if (!raw) return null;
   const cut = raw.indexOf(':');
@@ -131,17 +136,21 @@ export function parseState(search: string): AppState {
         .filter(Boolean),
     ),
   ).slice(0, MAX_PINS);
+  const sort = params.get('sort');
+  const sortKey = oneOf(sort, SORT_KEYS, DEFAULT_STATE.sortKey);
+  // A direction saved for a retired column means nothing for the default one.
+  const dir = sort === null || sort === sortKey ? params.get('dir') : null;
   return {
     providerMode: oneOf(params.get('prov'), PROVIDER_MODES, DEFAULT_STATE.providerMode),
     budget: numParam(params, 'budget', DEFAULT_STATE.budget, MIN_BUDGET, MAX_BUDGET),
-    turns: numParam(params, 'turns', DEFAULT_STATE.turns, 1, 1_000_000_000),
-    inputTokens: numParam(params, 'in', DEFAULT_STATE.inputTokens, 0, 100_000_000),
+    turns: wholeParam(params, 'turns', DEFAULT_STATE.turns, 1, 1_000_000_000),
+    inputTokens: wholeParam(params, 'in', DEFAULT_STATE.inputTokens, 0, 100_000_000),
     cacheHitPct: numParam(params, 'cache', DEFAULT_STATE.cacheHitPct, 0, 100),
-    outputTokens: numParam(params, 'out', DEFAULT_STATE.outputTokens, 0, 100_000_000),
+    outputTokens: wholeParam(params, 'out', DEFAULT_STATE.outputTokens, 0, 100_000_000),
     floor: numParam(params, 'floor', DEFAULT_STATE.floor, 0, 100),
     search: params.get('q') ?? '',
-    sortKey: oneOf(params.get('sort'), SORT_KEYS, DEFAULT_STATE.sortKey),
-    sortDir: oneOf(params.get('dir'), SORT_DIRS, DEFAULT_STATE.sortDir),
+    sortKey,
+    sortDir: oneOf(dir, SORT_DIRS, DEFAULT_STATE.sortDir),
     pinned,
     selected: params.get('sel') || null,
     jobs: parseJobs(params),

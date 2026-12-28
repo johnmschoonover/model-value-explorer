@@ -192,3 +192,18 @@ describe('createUrlWriter', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+it('fractional turns and tokens in a link fall back to the defaults', () => {
+  const state = parseState('?turns=1.5&in=10.5&out=0.5&cache=80.5');
+  expect(state).toMatchObject({
+    turns: DEFAULT_STATE.turns,
+    inputTokens: DEFAULT_STATE.inputTokens,
+    outputTokens: DEFAULT_STATE.outputTokens,
+    cacheHitPct: 80.5,
+  });
+});
+
+it('a retired sort column drops its direction, a current one keeps it', () => {
+  expect(parseState('?sort=turnsPerBudget&dir=asc')).toMatchObject({ sortKey: 'aaIndex', sortDir: 'desc' });
+  expect(parseState('?sort=name&dir=asc')).toMatchObject({ sortKey: 'name', sortDir: 'asc' });
+});
