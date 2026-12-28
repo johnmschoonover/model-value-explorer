@@ -54,6 +54,7 @@ import argparse
 import concurrent.futures
 import html
 import json
+import math
 import os
 import re
 import sys
@@ -110,6 +111,11 @@ GO_IMAGE_UNIT_RE = re.compile(r"\(images\)|per\s+[\d.,]*\s*\w*\s*images?\b", re.
 # "through D" includes D, "starting D" begins on D; the date group is empty when unreadable.
 GO_DATE_PHRASE = r"\b(through|starting)\b(?:\s+([A-Za-z]+ \d{1,2}, \d{4})\b)?"
 GO_DATE_RE = re.compile(GO_DATE_PHRASE, re.I)
+GO_ANY_DATE_RE = re.compile(
+    r"\b(?:January|February|March|April|May|June|July|August|September|October|November"
+    r"|December) \d{1,2}, \d{4}\b",
+    re.I,
+)
 GO_MEDIA_LABEL_RE = re.compile(r"\([^)]*\b(?:audio|video|images?)\b[^)]*\)", re.I)
 # Cache cells append the storage rate ("$1.00 / 1,000,000 tokens per hour (storage price)")
 # to the cache-read price; the storage clause and its own date phrase are stripped before the
@@ -263,7 +269,8 @@ def per_million_price(raw: object) -> float | None:
         return None
     if value.is_nan() or value.is_infinite() or value < 0:
         return None
-    return round(float(value * PER_TOKEN_TO_PER_MILLION), 10)
+    price = round(float(value * PER_TOKEN_TO_PER_MILLION), 10)
+    return price if math.isfinite(price) else None
 
 
 def clean_pricing(
@@ -342,14 +349,20 @@ def _google_in_effect(clause: str, today: date) -> bool:
     return True
 
 
+def _is_media_only(clause: str) -> bool:
+    label = GO_MEDIA_LABEL_RE.search(clause)
+    return label is not None and "text" not in label.group(0).lower()
+
+
 def _google_cell_price(cell: str, today: date) -> float | None:
     """Paid-tier cell -> USD per 1M tokens (published in that unit already).
 
     None when the cell is not a plain token price: "Not available" / "Free of charge" are
     absence, never zero; minute/second/hour or per-image billing describes audio, live, image
     or storage prices. Otherwise the first amount in effect on ``today``, judged by the date
-    phrase following it; None when none is, or a date cannot be read. Tiered cells
-    ("$2.00, prompts <= 200k tokens $4.00, prompts > 200k") give the base (<= 200k) price.
+    phrase following it; None when none is, or a date cannot be read. Amounts labelled only as
+    audio, image or video are passed over. Tiered cells ("$2.00, prompts <= 200k tokens $4.00,
+    prompts > 200k") give the base (<= 200k) price.
     """
     if not cell or cell.lower().startswith(("not available", "free of charge")):
         return None
@@ -361,10 +374,25 @@ def _google_cell_price(cell: str, today: date) -> float | None:
     amounts = list(GO_PRICE_RE.finditer(cell))
     if not amounts or GO_DATE_RE.search(cell[: amounts[0].start()]):
         return None
+    # A date worded any other way ("after", "until") could make the amount wrong today.
+    if len(GO_ANY_DATE_RE.findall(cell)) > sum(
+        1 for phrase in GO_DATE_RE.finditer(cell) if phrase.group(2)
+    ):
+        return None
     ends = [m.start() for m in amounts[1:]] + [len(cell)]
+    clauses = [
+        (amount, clause)
+        for amount, clause in (
+            (amount, cell[amount.end() : end]) for amount, end in zip(amounts, ends)
+        )
+        if not _is_media_only(clause)
+    ]
+    dated = [bool(GO_DATE_RE.search(clause)) for _, clause in clauses]
+    if any(dated) and not all(dated):
+        return None  # no telling whether the undated amount still applies
     try:
-        for amount, end in zip(amounts, ends):
-            if _google_in_effect(cell[amount.end() : end], today):
+        for amount, clause in clauses:
+            if _google_in_effect(clause, today):
                 return float(amount.group(1).replace(",", ""))
     except ValueError:
         return None
@@ -391,6 +419,8 @@ def _google_table_prices(table: str, today: date) -> dict[str, float]:
         cells = [_clean_google_cell(c) for c in GO_CELL_RE.findall(row)]
         if len(cells) < 2:
             continue
+        if sum(1 for cell in cells[1:] if GO_PRICE_RE.search(cell)) > 1:
+            continue  # several priced columns: which one is the base price is a guess
         label, paid = cells[0], cells[-1]
         if label.startswith("Input price"):
             field = "prompt"
@@ -741,7 +771,14 @@ def write_json(path: Path, payload: object) -> None:
     )
     try:
         with temp:
-            json.dump(payload, temp.file, ensure_ascii=False, indent=1, sort_keys=True)
+            json.dump(
+                payload,
+                temp.file,
+                ensure_ascii=False,
+                indent=1,
+                sort_keys=True,
+                allow_nan=False,
+            )
             temp.file.write("\n")
         os.replace(temp.name, path)
         # NamedTemporaryFile creates 0600; these are public static artifacts that a local
@@ -758,6 +795,11 @@ def write_json(path: Path, payload: object) -> None:
 def load_source(spec: SourceSpec) -> dict | None:
     envelope = read_json(spec.path)
     return envelope if isinstance(envelope, dict) and "data" in envelope else None
+
+
+def cached_count(envelope: dict | None) -> int:
+    count = (envelope or {}).get("count")
+    return count if isinstance(count, int) else 0
 
 
 def display_path(path: Path) -> str:
@@ -783,7 +825,7 @@ def refresh_source(spec: SourceSpec, force: bool, now: datetime) -> dict:
 
     if not force and source_is_fresh(existing, spec.ttl_hours, now):
         record["action"] = "skipped"
-        record["count"] = int(existing.get("count") or 0)
+        record["count"] = cached_count(existing)
         record["fetched_at"] = existing.get("fetched_at")
         record["expires_at"] = existing.get("expires_at")
         return record
@@ -797,7 +839,7 @@ def refresh_source(spec: SourceSpec, force: bool, now: datetime) -> dict:
         if existing is not None:
             record["action"] = "failed_kept_cache"
             record["error"] = f"{type(exc).__name__}: {exc}"
-            record["count"] = int(existing.get("count") or 0)
+            record["count"] = cached_count(existing)
             record["fetched_at"] = existing.get("fetched_at")
             record["expires_at"] = existing.get("expires_at")
             return record
@@ -977,7 +1019,7 @@ def build_manifest(
         entry = {
             "fetched_at": (envelope or {}).get("fetched_at"),
             "expires_at": (envelope or {}).get("expires_at"),
-            "count": int((envelope or {}).get("count") or 0),
+            "count": cached_count(envelope),
             "ttl_hours": spec.ttl_hours,
             "status": "missing"
             if envelope is None

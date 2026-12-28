@@ -224,7 +224,28 @@ class SourceFileRoundTrip(unittest.TestCase):
         self.assertEqual(record["action"], "failed_kept_cache")
         self.assertEqual(record["count"], 1)
         self.assertIn("hermes auth store", record["error"])
-        self.assertEqual(json.loads(spec.path.read_text())["data"], previous["data"])
+        self.assertEqual(json.loads(spec.path.read_text()), previous)
+        self.assertEqual(record["expires_at"], previous["expires_at"])
+
+    def test_unreadable_count_does_not_stop_a_failed_fetch(self):
+        spec = refresh.SOURCES_BY_NAME["nous_pricing"]
+        previous = envelope(minutes_ago=60, data={"m": {"name": "M"}}, ttl_hours=24)
+        refresh.write_json(spec.path, previous | {"count": "many"})
+
+        def boom(force):
+            raise RuntimeError("offline")
+
+        refresh.FETCHERS["nous_pricing"] = boom
+        record = refresh.refresh_source(spec, force=True, now=NOW)
+        self.assertEqual(record["action"], "failed_kept_cache")
+        self.assertEqual(record["count"], 0)
+
+    def test_write_json_refuses_infinity_and_keeps_the_old_file(self):
+        path = refresh.SOURCES_BY_NAME["nous_pricing"].path
+        refresh.write_json(path, {"ok": 1.0})
+        with self.assertRaises(ValueError):
+            refresh.write_json(path, {"bad": float("inf")})
+        self.assertEqual(json.loads(path.read_text()), {"ok": 1.0})
 
     def test_failed_fetch_without_snapshot_is_reported(self):
         spec = refresh.SOURCES_BY_NAME["aa_index"]
@@ -246,6 +267,13 @@ class AaPageParsing(unittest.TestCase):
         self.assertEqual(entry["intelligence_index"], 51.25)  # 51.25 > 48.5 > 44.125
         self.assertEqual(entry["name"], "GPT-Turbo 5")
         self.assertEqual(entry["release_date"], "2026-11-01")
+
+    def test_best_variant_wins_wherever_it_appears(self):
+        html = "".join(
+            '{"slug":"m","name":"M","intelligenceIndex":%s}' % score
+            for score in (44.1, 51.2, 48.5)
+        )
+        self.assertEqual(refresh.parse_aa_page(html, "m")["intelligence_index"], 51.2)
 
     def test_neighbour_values_do_not_leak_into_this_models_score(self):
         html = (FIXTURES / "aa_page_fixture.html").read_text(encoding="utf-8")
@@ -441,6 +469,37 @@ class GooglePricingParsing(unittest.TestCase):
             "Starting January 1, 2027: $1.50",
         ):
             self.assertIsNone(refresh._google_cell_price(cell, TODAY), msg=cell)
+
+    def test_a_date_worded_any_other_way_is_none(self):
+        for cell in (
+            "$1.50 after January 1, 2027.",
+            "$0.75 until June 1, 2026.",
+            "$0.75 through December 31, 2026. $1.50 from January 1, 2027.",
+        ):
+            self.assertIsNone(refresh._google_cell_price(cell, TODAY), msg=cell)
+
+    def test_undated_amount_beside_a_dated_one_is_none(self):
+        cell = "$0.50 (text) $1.00 (text) starting January 1, 2027."
+        for day in (LAST_PROMO_DAY, SWITCH_DAY):
+            self.assertIsNone(refresh._google_cell_price(cell, day), msg=day)
+
+    def test_media_only_amounts_are_never_the_text_price(self):
+        def price(cell):
+            return refresh._google_cell_price(cell, TODAY)
+
+        self.assertEqual(price("$3.00 (audio) $0.75 (text)"), 0.75)
+        self.assertEqual(price("$0.25 (text / image / video) $0.50 (audio)"), 0.25)
+        self.assertIsNone(price("$3.00 (audio)"))
+        self.assertIsNone(price("$30.00 (video)"))
+
+    def test_row_with_several_priced_columns_is_skipped(self):
+        table = (
+            "<tr><td>Input price</td><td>$0.10</td><td>$0.30</td></tr>"
+            "<tr><td>Output price</td><td>Free of charge</td><td>$1.20</td></tr>"
+        )
+        self.assertEqual(
+            refresh._google_table_prices(table, TODAY), {"completion": 1.2}
+        )
 
     def test_tier_labels_survive_tag_stripping_and_give_the_base_price(self):
         cell = refresh._clean_google_cell(
@@ -691,6 +750,14 @@ class NullAndPricingHandling(unittest.TestCase):
         )
         self.assertEqual(prices["input_cache_read"], 0.1)
         self.assertEqual(prices["input_cache_write"], 1.25)
+
+    def test_non_finite_prices_are_none(self):
+        for raw in ("NaN", "Infinity", "1e309", "1e1000"):
+            self.assertIsNone(refresh.per_million_price(raw), msg=raw)
+
+    def test_prices_not_billed_by_token_are_left_out(self):
+        raw = {"prompt": "0.000001", "image": "0.01", "request": "0.02"}
+        self.assertEqual(refresh.clean_pricing(raw), {"prompt": 1.0})
 
     def test_per_token_strings_become_usd_per_million(self):
         self.assertEqual(refresh.per_million_price("0.0000003"), 0.3)
@@ -998,6 +1065,13 @@ class PipelineEndToEnd(unittest.TestCase):
         self.assertTrue(all(m["provider_pricing"]["nous"] is None for m in models))
         self.assertTrue(any(m["provider_pricing"]["openrouter"] for m in models))
         self.assertEqual(manifest["model_count"], len(models))
+
+    def test_manifest_marks_an_expired_source_stale(self):
+        old = envelope(minutes_ago=25 * 60, data={"m": {}}, ttl_hours=24)
+        sources = {spec.name: None for spec in refresh.SOURCES} | {"nous_pricing": old}
+        _, diagnostics = refresh.build_models(sources)
+        manifest = refresh.build_manifest(sources, [], diagnostics, NOW)
+        self.assertEqual(manifest["sources"]["nous_pricing"]["status"], "stale")
 
     def test_all_sources_missing_exits_nonzero(self):
         for name in refresh.FETCHERS:
