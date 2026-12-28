@@ -128,7 +128,26 @@ export function StarChart({ points, budget, floor, turns, selectedId, onSelect }
               tabIndex={0}
               aria-pressed={p.selected}
               aria-label={`${p.text}, AA index ${formatIndex(p.score)}, ${formatTotal(p.total)} for ${turnText} turns, ${p.inRange ? 'in range' : 'outside your limits'}`}
-              onClick={() => onSelect(p.id)}
+              onClick={(event) => {
+                const svg = event.currentTarget.ownerSVGElement;
+                if (event.detail === 0 || !svg) {
+                  onSelect(p.id);
+                  return;
+                }
+                const { left, top } = svg.getBoundingClientRect();
+                const x = event.clientX - left;
+                const y = event.clientY - top;
+                let id = p.id;
+                let nearest = Infinity;
+                for (const dot of drawn) {
+                  const distance = Math.hypot(x - dot.x, y - dot.y);
+                  if (distance <= dot.r && distance <= nearest) {
+                    id = dot.id;
+                    nearest = distance;
+                  }
+                }
+                onSelect(id);
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
