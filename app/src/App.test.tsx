@@ -192,6 +192,36 @@ describe('App', () => {
     expect(value('Search models')).toBe('gemini');
   });
 
+  it('Clear limits preserves the visible default selection in the shared link', async () => {
+    render(<App />);
+    const selected = within(chart()).getByRole('button', { pressed: true }).dataset.pointId;
+    expect(selected).toBeTruthy();
+    const heading = rangePanel().getByRole('heading', { level: 3 }).textContent;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear limits' }));
+
+    expect(within(chart()).getByRole('button', { pressed: true }).dataset.pointId).toBe(selected);
+    expect(rangePanel().getByRole('heading', { level: 3 }).textContent).toBe(heading);
+    expect((await copyLink()).searchParams.get('sel')).toBe(selected);
+  });
+
+  it('Clear limits keeps a model just over the budget cap out of range', () => {
+    open(`?turns=10000000&in=50000&cache=99.99999999&out=2000&floor=45&sel=${astra}`);
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear limits' }));
+
+    expect(value('Budget, $')).toBe('1000000');
+    expect(value('Minimum AA index')).toBe('0');
+    expect(point(astra).dataset.inRange).toBe('false');
+    expect(point(astra).dataset.frontier).toBe('false');
+    expect(rangePanel().queryByRole('button', { name: 'OpenAI: GPT-6.3 Astra' })).toBeNull();
+    expect(rangePanel().getByText(`${astra}, outside your limits`)).toBeTruthy();
+    const points = chartPoints();
+    expect(rangePanel().getByRole('heading', { name: `${points.length - 1} models fit, highest AA index first` })).toBeTruthy();
+    expect(screen.getByText(/Drag either red line/).textContent).toContain(`${points.length - 1} of ${points.length} models`);
+    expect(screen.getByText('Budget capped at $1,000,000. Some models are still over budget.').getAttribute('role')).toBe('status');
+  });
+
   it('Clear limits caps the budget, reports the overflow and round-trips the cleared limits', async () => {
     open(`?prov=cheapest&turns=10000000&in=30000&cache=80&out=2000&floor=45&sel=${astra}&pin=${astra}&fast=openrouter:${astra}`);
     const { unmount } = render(<App />);
