@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExportPanel } from './ExportPanel';
 import { models } from '../lib/data';
 import { priceModels } from '../lib/range';
 import type { BudgetInputs, JobKey, JobSlot } from '../lib/types';
+import { MAX_EXTRA } from '../lib/urlState';
 
 const hy4 = 'tencent/hy4';
 const astra = 'openai/gpt-6.3-astra';
@@ -21,11 +23,35 @@ const EMPTY_JOBS: Record<JobKey, JobSlot | null> = { main: null, fast: null, fal
 function setup(
   jobs: Record<JobKey, JobSlot | null> = EMPTY_JOBS,
   inputs: BudgetInputs = DEFAULTS,
+  extra: JobSlot[] = [],
 ) {
   const points = priceModels(models, 'cheapest', inputs, 0);
   const onJob = vi.fn<(job: JobKey, slot: JobSlot | null) => void>();
-  render(<ExportPanel points={points} jobs={jobs} inputs={inputs} onJob={onJob} />);
-  return { points, onJob };
+  const onExtra = vi.fn<(slots: JobSlot[]) => void>();
+  render(<ExportPanel points={points} jobs={jobs} extra={extra} inputs={inputs} onJob={onJob} onExtra={onExtra} />);
+  return { points, onJob, onExtra };
+}
+
+function InteractivePanel({
+  jobs: initialJobs = EMPTY_JOBS,
+  extra: initialExtra = [],
+}: {
+  jobs?: Record<JobKey, JobSlot | null>;
+  extra?: JobSlot[];
+}) {
+  const [jobs, setJobs] = useState(initialJobs);
+  const [extra, setExtra] = useState(initialExtra);
+  const points = priceModels(models, 'cheapest', DEFAULTS, 0);
+  return (
+    <ExportPanel
+      points={points}
+      jobs={jobs}
+      extra={extra}
+      inputs={DEFAULTS}
+      onJob={(job, slot) => setJobs((prev) => ({ ...prev, [job]: slot }))}
+      onExtra={setExtra}
+    />
+  );
 }
 
 function field(label: string) {
@@ -190,5 +216,81 @@ describe('ExportPanel', () => {
       if (previousGet) Object.defineProperty(window, 'getSelection', previousGet);
       else Reflect.deleteProperty(window, 'getSelection');
     }
+  });
+
+  it('endpoint fields appear only when something uses them', () => {
+    setup();
+    expect(screen.queryByLabelText('Base URL')).toBeNull();
+    expect(screen.queryByLabelText('Key variable name')).toBeNull();
+    expect(screen.queryByLabelText('Model name on your endpoint')).toBeNull();
+    const emptyProvider = field('Main provider') as HTMLSelectElement;
+    expect(Array.from(emptyProvider.options).map((o) => o.textContent)).toEqual(['Provider', 'My endpoint']);
+    cleanup();
+
+    setup({ ...EMPTY_JOBS, main: { modelId: hy4, route: 'nous' } });
+    expect(screen.queryByLabelText('Base URL')).toBeNull();
+    expect(screen.queryByLabelText('Key variable name')).toBeNull();
+    const provider = field('Main provider') as HTMLSelectElement;
+    expect(Array.from(provider.options).map((o) => o.value)).toEqual(['nous', 'openrouter', 'custom']);
+    expect(provider.options[provider.options.length - 1].textContent).toBe('My endpoint');
+    cleanup();
+
+    setup({ ...EMPTY_JOBS, main: { modelId: hy4, route: 'custom' } });
+    expect(field('Base URL')).toBeTruthy();
+    expect((field('Key variable name') as HTMLInputElement).placeholder).toBe('MY_API_KEY');
+    expect(screen.getByText('The name of the variable, not the key itself.')).toBeTruthy();
+    expect((field('Model name on your endpoint') as HTMLInputElement).placeholder).toBe(hy4);
+    cleanup();
+
+    setup(EMPTY_JOBS, DEFAULTS, [{ modelId: hy4, route: 'custom' }]);
+    expect(field('Base URL')).toBeTruthy();
+    expect(field('Model name on your endpoint')).toBeTruthy();
+  });
+
+  it('a pasted key is refused and never appears in any format', () => {
+    render(<InteractivePanel />);
+    fireEvent.change(field('Main model'), { target: { value: hy4 } });
+    fireEvent.change(field('Main provider'), { target: { value: 'custom' } });
+
+    const secret = 'sk-live-not-a-real-key-1234567890';
+    fireEvent.change(field('Key variable name'), { target: { value: secret } });
+    const warning = "That looks like a key. Enter the variable's name instead.";
+    expect(screen.getByText(warning)).toBeTruthy();
+    for (const name of ['OpenCode', 'Hermes', 'LiteLLM', 'Prompt']) {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      expect(codeText()).not.toContain(secret);
+      expect(codeText()).not.toContain('sk-');
+      expect(codeText()).toContain('⟦key variable⟧');
+    }
+
+    const longName = 'abcdefghijklmnopqrstuvwxyz123456';
+    fireEvent.click(screen.getByRole('tab', { name: 'OpenCode' }));
+    fireEvent.change(field('Key variable name'), { target: { value: longName } });
+    expect(screen.getByText(warning)).toBeTruthy();
+    expect(codeText()).not.toContain(longName);
+
+    fireEvent.change(field('Key variable name'), { target: { value: 'MY_API_KEY' } });
+    expect(screen.queryByText(warning)).toBeNull();
+    expect(codeText()).toContain('{env:MY_API_KEY}');
+  });
+
+  it('extra models appear in OpenCode and LiteLLM output', () => {
+    render(<InteractivePanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add another' }));
+    fireEvent.change(field('Extra 1 model'), { target: { value: hy4 } });
+    expect(codeText()).toContain(`"${hy4}"`);
+    fireEvent.click(screen.getByRole('tab', { name: 'LiteLLM' }));
+    expect(codeText()).toContain('- model_name: "hy4"');
+    expect(codeText()).toContain('openai/tencent/hy4');
+  });
+
+  it('stops at the maximum number of extra models', () => {
+    render(<InteractivePanel />);
+    const add = () => screen.getByRole('button', { name: 'Add another' }) as HTMLButtonElement;
+    for (let i = 0; i < MAX_EXTRA; i++) fireEvent.click(add());
+    expect(document.querySelectorAll('.extra-row')).toHaveLength(MAX_EXTRA);
+    expect(add().disabled).toBe(true);
+    fireEvent.click(add());
+    expect(document.querySelectorAll('.extra-row')).toHaveLength(MAX_EXTRA);
   });
 });

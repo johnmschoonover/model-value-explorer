@@ -431,7 +431,8 @@ describe('App', () => {
       const price = pricing?.[p] ?? null;
       return price !== null && typeof price.prompt === 'number' && typeof price.completion === 'number';
     });
-    expect(Array.from(providerMenu.options).map((o) => o.value)).toEqual(selling);
+    expect(Array.from(providerMenu.options).map((o) => o.value)).toEqual([...selling, 'custom']);
+    expect(providerMenu.options[providerMenu.options.length - 1].textContent).toBe('My endpoint');
   });
 
   it('changing provider changes the config', () => {
@@ -449,7 +450,58 @@ describe('App', () => {
     expect(after).toContain('"openrouter/tencent/hy4"');
   });
 
-  it('app name and language never reach the URL', () => {
+  it('endpoint details never reach the URL or storage', async () => {
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const panel = screen.getByRole('tabpanel', { name: /^Use them/ });
+    fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
+    fireEvent.change(within(panel).getByLabelText('Main provider'), { target: { value: 'custom' } });
+    const base = within(panel).getByLabelText('Base URL') as HTMLInputElement;
+    const key = within(panel).getByLabelText('Key variable name') as HTMLInputElement;
+    const model = within(panel).getByLabelText('Model name on your endpoint') as HTMLInputElement;
+    expect(base.placeholder).toBe('');
+    expect(key.placeholder).toBe('MY_API_KEY');
+    expect(model.placeholder).toBe(hy4);
+    fireEvent.change(base, { target: { value: 'https://private.example:9443/v1' } });
+    fireEvent.change(key, { target: { value: 'MY_PRIVATE_KEY_NAME' } });
+    fireEvent.change(model, { target: { value: 'endpoint-model-name' } });
+    expect(panel.querySelector('.export-code')?.textContent).toContain('endpoint-model-name');
+
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('main')).toBe(`custom:${hy4}`));
+    const link = await copyLink();
+    const decoded = decodeURIComponent(link.toString());
+    for (const text of ['private.example', 'MY_PRIVATE_KEY_NAME', 'endpoint-model-name']) {
+      expect(decoded).not.toContain(text);
+      expect(window.location.search).not.toContain(text);
+    }
+    expect(link.searchParams.get('main')).toBe(`custom:${hy4}`);
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+
+    unmount();
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const reloaded = screen.getByRole('tabpanel', { name: /^Use them/ });
+    expect((within(reloaded).getByLabelText('Main provider') as HTMLSelectElement).value).toBe('custom');
+    expect((within(reloaded).getByLabelText('Base URL') as HTMLInputElement).value).toBe('');
+    expect((within(reloaded).getByLabelText('Key variable name') as HTMLInputElement).value).toBe('');
+    expect((within(reloaded).getByLabelText('Model name on your endpoint') as HTMLInputElement).value).toBe('');
+  });
+
+  it('removing an extra model updates the output and the URL', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const panel = () => screen.getByRole('tabpanel', { name: /^Use them/ });
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Add another' }));
+    fireEvent.change(within(panel()).getByLabelText('Extra 1 model'), { target: { value: hy4 } });
+    expect(panel().querySelector('.export-code')?.textContent).toContain(hy4);
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('extra')).toBe(`nous:${hy4}`));
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Remove Tencent: Hy4' }));
+    expect(panel().querySelector('.export-code')?.textContent ?? '').not.toContain(hy4);
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('extra')).toBeNull());
+  });
+
+  it('app name and language never reach the URL', async () => {
     const { unmount } = render(<App />);
     fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
     fireEvent.click(screen.getByRole('tab', { name: 'Prompt' }));
