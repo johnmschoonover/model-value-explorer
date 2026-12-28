@@ -1,11 +1,8 @@
 /**
- * Pareto frontier per the MVE-02 spec:
- * "sort by turn cost asc, keep a point only if its index is strictly greater
- *  than every cheaper point". Cheaper means strictly lower turn cost.
- *
- * Implemented literally (O(n²), n ≤ ~80) so the behaviour on equal costs is
- * exactly the spec's: a point is dropped only when some *strictly cheaper*
- * point has an index ≥ its own.
+ * Pareto frontier: drop point p when some other point q costs no more,
+ * scores no less, and is strictly better on at least one of the two.
+ * Exact twins (same cost, same score) are both kept. Implemented literally
+ * (O(n²), n ≤ ~80); the result is a new array sorted by turn cost ascending.
  */
 export interface FrontierPoint {
   id: string;
@@ -15,8 +12,15 @@ export interface FrontierPoint {
 }
 
 export function paretoFrontier(points: FrontierPoint[]): FrontierPoint[] {
-  const kept = points.filter((p) =>
-    points.every((q) => q.turnCost >= p.turnCost || p.aaIndex > q.aaIndex),
+  const kept = points.filter(
+    (p) =>
+      !points.some(
+        (q) =>
+          q !== p &&
+          q.turnCost <= p.turnCost &&
+          q.aaIndex >= p.aaIndex &&
+          (q.turnCost < p.turnCost || q.aaIndex > p.aaIndex),
+      ),
   );
   return kept.sort((a, b) => a.turnCost - b.turnCost);
 }

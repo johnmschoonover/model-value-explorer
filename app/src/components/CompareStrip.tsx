@@ -1,10 +1,11 @@
-import { pointsPerDollar, turnCost, turnsPerBudget } from '../lib/calc';
+import { pointsPerDollar, totalCost, turnCost } from '../lib/calc';
 import {
   formatContext,
   formatIndex,
   formatMoney,
   formatPoints,
   formatPrice,
+  formatTotal,
   formatTurns,
 } from '../lib/format';
 import { displayName } from '../lib/names';
@@ -54,15 +55,19 @@ function ProviderBlock({
           </div>
           <div>
             <dt>Cache read</dt>
-            <dd>{formatPrice(price.input_cache_read ?? price.prompt)} /1M</dd>
+            <dd>
+              {typeof price.input_cache_read === 'number'
+                ? `${formatPrice(price.input_cache_read)} /1M`
+                : 'Not listed, counted at the input price'}
+            </dd>
           </div>
           <div>
             <dt>$ / turn</dt>
             <dd>{formatMoney(cost)}</dd>
           </div>
           <div>
-            <dt>Turns / budget</dt>
-            <dd>{formatTurns(turnsPerBudget(inputs.budget, cost))}</dd>
+            <dt>Cost of {formatTurns(inputs.turns)} turns</dt>
+            <dd>{formatTotal(totalCost(cost, inputs.turns))}</dd>
           </div>
           <div>
             <dt>Points / $1</dt>
@@ -114,7 +119,7 @@ export function CompareStrip({ pinnedModels, providerMode, inputs, onUnpin }: Pr
                 model={m}
                 provider={p}
                 inputs={inputs}
-                active={providerMode === 'all' || providerMode === p}
+                active={providerMode === p}
               />
             ))}
           </article>

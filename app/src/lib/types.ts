@@ -20,8 +20,9 @@ export interface ModelRecord {
 
 export interface SourceMeta {
   count: number;
-  expires_at: string;
-  fetched_at: string;
+  expires_at: string | null;
+  /** null when the source has never been fetched */
+  fetched_at: string | null;
   status: string;
   ttl_hours: number;
   with_numeric_index?: number;
@@ -37,13 +38,21 @@ export interface Manifest {
   sources: Record<SourceKey, SourceMeta>;
 }
 
-export type ProviderMode = ProviderKey | 'all';
-export type ChartMode = 'overlay' | 'panels';
+export type JobKey = 'main' | 'fast' | 'fallback';
+export type Route = ProviderKey | 'custom';
+export interface JobSlot {
+  modelId: string;
+  route: Route;
+}
 
-/** The four budget-calculator knobs. */
+export type ProviderMode = ProviderKey | 'cheapest';
+
+/** The budget-calculator knobs. */
 export interface BudgetInputs {
   /** dollars */
   budget: number;
+  /** number of turns the total cost is projected over */
+  turns: number;
   /** input tokens per turn */
   inputTokens: number;
   /** percent, 0–100 */
@@ -61,9 +70,57 @@ export const PROVIDER_LABELS: Record<ProviderKey, string> = {
   google: 'Google AI Studio',
 };
 
+export interface ProviderAccess {
+  keyEnv: string;
+  baseUrl: string;
+  opencodeId: string;
+  opencodeBuiltIn: boolean;
+  hermesId: string;
+  hermesLogin: boolean;
+  litellmPrefix: string;
+  litellmApiBase: boolean;
+  modelId: (id: string) => string;
+}
+
+export const PROVIDER_ACCESS: Record<ProviderKey, ProviderAccess> = {
+  nous: {
+    keyEnv: 'NOUS_API_KEY',
+    baseUrl: 'https://inference-api.nousresearch.com/v1',
+    opencodeId: 'nous',
+    opencodeBuiltIn: false,
+    hermesId: 'nous',
+    hermesLogin: true,
+    litellmPrefix: 'openai/',
+    litellmApiBase: true,
+    modelId: (id) => id,
+  },
+  openrouter: {
+    keyEnv: 'OPENROUTER_API_KEY',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    opencodeId: 'openrouter',
+    opencodeBuiltIn: true,
+    hermesId: 'openrouter',
+    hermesLogin: false,
+    litellmPrefix: 'openrouter/',
+    litellmApiBase: false,
+    modelId: (id) => id,
+  },
+  google: {
+    keyEnv: 'GEMINI_API_KEY',
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    opencodeId: 'google',
+    opencodeBuiltIn: true,
+    hermesId: 'gemini',
+    hermesLogin: false,
+    litellmPrefix: 'gemini/',
+    litellmApiBase: false,
+    modelId: (id) => (id.startsWith('google/') ? id.slice('google/'.length) : id),
+  },
+};
+
 export const PROVIDERS: ProviderKey[] = ['nous', 'openrouter', 'google'];
 
-/** 'all' or the single selected provider — the providers a ProviderMode displays. */
+/** 'cheapest' or the single selected provider — the providers a ProviderMode displays. */
 export function providersInMode(mode: ProviderMode): ProviderKey[] {
-  return mode === 'all' ? PROVIDERS : [mode];
+  return mode === 'cheapest' ? PROVIDERS : [mode];
 }

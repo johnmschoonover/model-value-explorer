@@ -1,80 +1,78 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { BudgetCalculator } from './components/BudgetCalculator';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CompareStrip } from './components/CompareStrip';
+import { ControlBar } from './components/ControlBar';
+import { ExportPanel, arrowTabKey } from './components/ExportPanel';
 import { ModelTable } from './components/ModelTable';
-import { ScatterChart, type ScatterSeries } from './components/ScatterChart';
-import { FreshnessBanner, ProviderSelector } from './components/ProviderSelector';
-import { manifest, models } from './lib/data';
-import { displayName } from './lib/names';
-import type { FrontierPoint } from './lib/pareto';
+import { FreshnessBanner } from './components/FreshnessBanner';
+import { RangePanel, defaultSelection } from './components/RangePanel';
+import { StarChart } from './components/StarChart';
+import { manifest, models, scoredModels } from './lib/data';
+import { formatTotal, oldestDate } from './lib/format';
+import { cheapestProvider, priceModels, type PricedModel } from './lib/range';
 import { pipelineRows } from './lib/rows';
-import { PROVIDERS, PROVIDER_LABELS, providersInMode, type BudgetInputs } from './lib/types';
+import type { JobKey, JobSlot } from './lib/types';
 import {
+  MAX_BUDGET,
   MAX_PINS,
+  MIN_BUDGET,
+  createUrlWriter,
   parseState,
-  replaceUrl,
   type AppState,
   type SortKey,
 } from './lib/urlState';
-import './styles.css';
 
-const CHART_MODE_OPTIONS = [
-  { value: 'overlay', label: 'Overlay' },
-  { value: 'panels', label: 'Per-provider panels' },
-] as const;
+const PANEL_TABS = ['range', 'use'] as const;
+type PanelTab = (typeof PANEL_TABS)[number];
+
+const oldestSource = oldestDate(Object.values(manifest.sources).map((source) => source.fetched_at));
+const dataDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+
+function clampBudget(budget: number): number {
+  return Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, budget));
+}
+
+function budgetAbove(points: PricedModel[]): number {
+  const largest = points.reduce((max, { total }) => Math.max(max, total), 0);
+  const cents = Math.round(largest * 100);
+  return clampBudget((cents / 100 > largest ? cents : cents + 1) / 100);
+}
 
 export default function App() {
-  // All view state lives in the URL query so a copied link restores the view.
   const [state, setState] = useState<AppState>(() => parseState(window.location.search));
+  const [panelTab, setPanelTab] = useState<PanelTab>('range');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimer = useRef<number | null>(null);
+  const panelTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [urlWriter] = useState(() => createUrlWriter());
 
   useEffect(() => {
-    replaceUrl(state);
-  }, [state]);
+    urlWriter.schedule(state);
+  }, [state, urlWriter]);
 
   useEffect(
     () => () => {
+      urlWriter.flush();
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
     },
-    [],
+    [urlWriter],
   );
 
   const patch = (p: Partial<AppState>) => setState((s) => ({ ...s, ...p }));
-
-  const inputs: BudgetInputs = {
-    budget: state.budget,
-    inputTokens: state.inputTokens,
-    cacheHitPct: state.cacheHitPct,
-    outputTokens: state.outputTokens,
-  };
+  const { budget, turns, inputTokens, cacheHitPct, outputTokens, floor, providerMode } = state;
+  const points = useMemo(() => {
+    const priced = priceModels(models, providerMode, { budget, turns, inputTokens, cacheHitPct, outputTokens }, floor);
+    if (budget !== MAX_BUDGET) return priced;
+    // Over-cap points cannot dominate cheaper points, so the remaining frontier still holds.
+    return priced.map((p) => p.total > MAX_BUDGET ? { ...p, inRange: false, onFrontier: false } : p);
+  }, [providerMode, budget, turns, inputTokens, cacheHitPct, outputTokens, floor]);
+  const selectedId = points.some((p) => p.model.id === state.selected)
+    ? state.selected
+    : defaultSelection(points);
+  const onSelect = (selected: string) => patch({ selected });
+  const clearLimits = () => patch({ budget: budgetAbove(points), floor: 0, selected: selectedId ?? state.selected });
+  const overCap = budget === MAX_BUDGET && points.some((p) => p.total > MAX_BUDGET);
 
   const rows = useMemo(() => pipelineRows(models, state), [state]);
-
-  const modeProviders = providersInMode(state.providerMode);
-
-  const series: ScatterSeries[] = useMemo(
-    () =>
-      modeProviders.map((p) => {
-        const turnsByPoint = new Map<string, number | null>();
-        const points: FrontierPoint[] = [];
-        for (const r of rows) {
-          if (r.provider !== p || r.turnCost === null || r.model.aa_index === null) continue;
-          points.push({
-            id: r.model.id,
-            name: displayName(r.model),
-            aaIndex: r.model.aa_index,
-            turnCost: r.turnCost,
-          });
-          turnsByPoint.set(r.model.id, r.turnsPerBudget);
-        }
-        return { provider: p, points, turnsByPoint };
-      }),
-    // modeProviders is derived from state.providerMode; rows already depends on state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, rows],
-  );
-
   const pinnedModels = useMemo(
     () =>
       state.pinned
@@ -92,6 +90,28 @@ export default function App() {
       return { ...s, pinned: [...s.pinned, id] };
     });
 
+  const onUse = (job: JobKey, { model }: PricedModel) =>
+    setState((s) => {
+      const clearing = s.jobs[job]?.modelId === model.id;
+      const route = clearing ? null : cheapestProvider(model, s);
+      if (!clearing && route === null) return s;
+      return { ...s, jobs: { ...s.jobs, [job]: route === null ? null : { modelId: model.id, route } } };
+    });
+
+  const onJob = (job: JobKey, slot: JobSlot | null) =>
+    setState((s) => ({ ...s, jobs: { ...s.jobs, [job]: slot } }));
+
+  const onExtra = (extra: JobSlot[]) => setState((s) => ({ ...s, extra }));
+
+  const filledJobs = Object.values(state.jobs).filter((slot) => slot !== null).length;
+
+  const panelTabKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
+    const next = arrowTabKey(event, index, PANEL_TABS.length);
+    if (next === null) return;
+    setPanelTab(PANEL_TABS[next]);
+    panelTabRefs.current[next]?.focus();
+  };
+
   const onSort = (key: SortKey) =>
     setState((s) => ({
       ...s,
@@ -105,6 +125,7 @@ export default function App() {
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2_000);
     };
+    urlWriter.flush();
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(window.location.href).then(
         () => done(true),
@@ -115,111 +136,140 @@ export default function App() {
     }
   };
 
-  const nowMs = Date.now();
-
   return (
     <div className="app">
       <header className="app-header">
-        <div>
-          <h1>Model Value Explorer</h1>
-          <p className="tagline">
-            Compare LLM providers by price and capability — Artificial Analysis Intelligence
-            Index vs. cost per turn on {PROVIDERS.map((p) => PROVIDER_LABELS[p]).join(', ')}.
-          </p>
+        <h1>Model Value Explorer</h1>
+        <p className="data-date">
+          {oldestSource ? (
+            <>Oldest data from <time dateTime={oldestSource.toISOString()}>{dataDate.format(oldestSource)}</time></>
+          ) : (
+            'Data date unknown'
+          )}
+        </p>
+        <div className="header-actions">
+          <button type="button" className="copy-button" onClick={clearLimits}>Clear limits</button>
+          <button type="button" className="copy-button" onClick={copyLink}>
+            {copyStatus === 'copied'
+              ? 'Link copied!'
+              : copyStatus === 'error'
+                ? 'Copy failed'
+                : 'Copy link'}
+          </button>
         </div>
-        <button type="button" className="copy-button" onClick={copyLink}>
-          {copyStatus === 'copied'
-            ? 'Link copied!'
-            : copyStatus === 'error'
-              ? 'Copy failed'
-              : 'Copy link'}
-        </button>
       </header>
 
-      <FreshnessBanner mode={state.providerMode} manifest={manifest} nowMs={nowMs} />
-
-      <div className="controls-row">
-        <ProviderSelector
-          value={state.providerMode}
-          onChange={(v) => patch({ providerMode: v })}
-        />
-      </div>
-
-      <BudgetCalculator inputs={inputs} onChange={(p) => patch(p)} />
-
-      <CompareStrip
-        pinnedModels={pinnedModels}
-        providerMode={state.providerMode}
-        inputs={inputs}
-        onUnpin={togglePin}
-      />
-
-      <section className="chart-section" aria-label="Value scatter chart">
-        <div className="chart-controls">
-          <h2>$ / turn vs. AA index</h2>
-          <fieldset className="chart-mode">
-            <legend className="sr-only">Chart layout</legend>
-            {CHART_MODE_OPTIONS.map((m) => (
-              <label key={m.value} className="segment">
-                <input
-                  type="radio"
-                  name="chart-mode"
-                  value={m.value}
-                  checked={state.chartMode === m.value}
-                  onChange={() => patch({ chartMode: m.value })}
-                />
-                <span className="segment-label">{m.label}</span>
-              </label>
-            ))}
-          </fieldset>
-          <label className="pareto-toggle">
-            <input
-              type="checkbox"
-              checked={state.showPareto}
-              onChange={(e) => patch({ showPareto: e.target.checked })}
-            />
-            Pareto frontier
-          </label>
-        </div>
-        {state.chartMode === 'overlay' ? (
-          <ScatterChart
-            series={series}
-            showPareto={state.showPareto}
-            pinnedIds={state.pinned}
-            onPin={togglePin}
-          />
-        ) : (
-          <div className="panels">
-            {series.map((s) => (
-              <ScatterChart
-                key={s.provider}
-                series={[s]}
-                showPareto={state.showPareto}
-                pinnedIds={state.pinned}
-                onPin={togglePin}
-                title={PROVIDER_LABELS[s.provider]}
-              />
-            ))}
-          </div>
+      <main>
+        <ControlBar values={state} onChange={patch} />
+        {overCap && (
+          <p className="budget-status" role="status">
+            Budget capped at {formatTotal(MAX_BUDGET)}. Some models are still over budget.
+          </p>
         )}
-      </section>
+        <div className="explorer-grid">
+          <StarChart
+            points={points}
+            budget={budget}
+            floor={floor}
+            turns={turns}
+            selectedId={selectedId}
+            onBudget={(value) => patch({ budget: clampBudget(value) })}
+            onFloor={(value) => patch({ floor: value })}
+            onSelect={onSelect}
+          />
+          <aside className="explorer-panel" aria-labelledby="range-heading">
+            <div className="panel-tabs" role="tablist" aria-label="Side panel">
+              <button
+                type="button"
+                role="tab"
+                id="panel-tab-range"
+                aria-selected={panelTab === 'range'}
+                aria-controls="panel-range"
+                tabIndex={panelTab === 'range' ? 0 : -1}
+                ref={(el) => {
+                  panelTabRefs.current[0] = el;
+                }}
+                onClick={() => setPanelTab('range')}
+                onKeyDown={panelTabKeyDown(0)}
+              >
+                Models in range
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="panel-tab-use"
+                aria-selected={panelTab === 'use'}
+                aria-controls="panel-use"
+                tabIndex={panelTab === 'use' ? 0 : -1}
+                ref={(el) => {
+                  panelTabRefs.current[1] = el;
+                }}
+                onClick={() => setPanelTab('use')}
+                onKeyDown={panelTabKeyDown(1)}
+              >
+                Use them{filledJobs > 0 ? ` (${filledJobs})` : ''}
+              </button>
+            </div>
+            <div
+              className="explorer-panel-body"
+              role="tabpanel"
+              id="panel-range"
+              aria-labelledby="panel-tab-range"
+              hidden={panelTab !== 'range'}
+            >
+              <h2 id="range-heading" className="visually-hidden">Models in range</h2>
+              <RangePanel
+                points={points}
+                turns={turns}
+                selectedId={selectedId}
+                jobs={state.jobs}
+                onSelect={onSelect}
+                onUse={onUse}
+              />
+            </div>
+            <div
+              className="explorer-panel-body"
+              role="tabpanel"
+              id="panel-use"
+              aria-labelledby="panel-tab-use"
+              hidden={panelTab !== 'use'}
+            >
+              <ExportPanel
+                points={points}
+                jobs={state.jobs}
+                extra={state.extra}
+                inputs={state}
+                onJob={onJob}
+                onExtra={onExtra}
+              />
+            </div>
+          </aside>
+        </div>
 
-      <ModelTable
-        rows={rows}
-        providerMode={state.providerMode}
-        search={state.search}
-        onSearch={(v) => patch({ search: v })}
-        floor={state.floor}
-        onFloor={(v) => patch({ floor: v })}
-        sortKey={state.sortKey}
-        sortDir={state.sortDir}
-        onSort={onSort}
-        pinnedIds={state.pinned}
-        onTogglePin={togglePin}
-        totalScored={models.filter((m) => m.aa_index !== null).length}
-      />
+        <div className="results">
+          <CompareStrip
+            pinnedModels={pinnedModels}
+            providerMode={providerMode}
+            inputs={state}
+            onUnpin={togglePin}
+          />
+          <ModelTable
+            rows={rows}
+            search={state.search}
+            onSearch={(v) => patch({ search: v })}
+            turns={turns}
+            sortKey={state.sortKey}
+            sortDir={state.sortDir}
+            onSort={onSort}
+            pinnedIds={state.pinned}
+            onTogglePin={togglePin}
+            totalScored={scoredModels.length}
+          />
+        </div>
+      </main>
 
       <footer className="app-footer">
+        <FreshnessBanner mode="cheapest" manifest={manifest} nowMs={Date.now()} />
         <p>
           Static build — pricing and index data are baked in at build time; no runtime network
           calls, no telemetry. Prices in {manifest.pricing_unit.replace(/_/g, ' ')}. Capability:
