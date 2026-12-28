@@ -8,7 +8,7 @@ import { RangePanel, defaultSelection } from './components/RangePanel';
 import { StarChart } from './components/StarChart';
 import { manifest, models, scoredModels } from './lib/data';
 import { formatTotal } from './lib/format';
-import { priceModels, type PricedModel } from './lib/range';
+import { cheapestProvider, priceModels, type PricedModel } from './lib/range';
 import { pipelineRows } from './lib/rows';
 import type { JobKey, JobSlot } from './lib/types';
 import {
@@ -92,14 +92,13 @@ export default function App() {
       return { ...s, pinned: [...s.pinned, id] };
     });
 
-  const onUse = (job: JobKey, { model, provider }: PricedModel) =>
-    setState((s) => ({
-      ...s,
-      jobs: {
-        ...s.jobs,
-        [job]: s.jobs[job]?.modelId === model.id ? null : { modelId: model.id, route: provider },
-      },
-    }));
+  const onUse = (job: JobKey, { model }: PricedModel) =>
+    setState((s) => {
+      const clearing = s.jobs[job]?.modelId === model.id;
+      const route = clearing ? null : cheapestProvider(model, s);
+      if (!clearing && route === null) return s;
+      return { ...s, jobs: { ...s.jobs, [job]: route === null ? null : { modelId: model.id, route } } };
+    });
 
   const onJob = (job: JobKey, slot: JobSlot | null) =>
     setState((s) => ({ ...s, jobs: { ...s.jobs, [job]: slot } }));
@@ -226,7 +225,7 @@ export default function App() {
               className="explorer-panel-body"
               role="tabpanel"
               id="panel-use"
-              aria-label="Fill in your models"
+              aria-labelledby="panel-tab-use"
               hidden={panelTab !== 'use'}
             >
               <ExportPanel points={points} jobs={state.jobs} inputs={state} onJob={onJob} />

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { turnCost } from '../lib/calc';
 import { models } from '../lib/data';
 import {
@@ -12,7 +12,7 @@ import {
   type ExportResult,
 } from '../lib/exporters';
 import { displayName } from '../lib/names';
-import type { PricedModel } from '../lib/range';
+import { cheapestProvider, type PricedModel } from '../lib/range';
 import type { BudgetInputs, JobKey, JobSlot, ModelRecord, ProviderKey } from '../lib/types';
 import { PROVIDERS, PROVIDER_LABELS } from '../lib/types';
 
@@ -60,8 +60,15 @@ export function providersSelling(modelId: string, inputs: BudgetInputs): Selling
 interface RankedModel {
   id: string;
   name: string;
-  score: number;
+  score: number | null;
   inRange: boolean;
+}
+
+function rankModels(a: RankedModel, b: RankedModel): number {
+  if (a.score === b.score) return 0;
+  if (a.score === null) return 1;
+  if (b.score === null) return -1;
+  return b.score - a.score;
 }
 
 function rankedMenu(points: PricedModel[]): RankedModel[] {
@@ -75,11 +82,11 @@ function rankedMenu(points: PricedModel[]): RankedModel[] {
     seen.set(p.model.id, {
       id: p.model.id,
       name: displayName(p.model),
-      score: p.model.aa_index ?? Number.NEGATIVE_INFINITY,
+      score: p.model.aa_index,
       inRange: p.inRange,
     });
   }
-  return [...seen.values()].sort((a, b) => b.score - a.score);
+  return [...seen.values()].sort(rankModels);
 }
 
 function renderOutput(text: string): ReactNode[] {
@@ -120,6 +127,8 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'selected'>('idle');
   const copyTimer = useRef<number | null>(null);
   const codeRef = useRef<HTMLPreElement | null>(null);
+  const formatTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const formatId = useId();
 
   useEffect(
     () => () => {
@@ -156,14 +165,9 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
       onJob(key, null);
       return;
     }
-    const cheapest = providersSelling(modelId, inputs)[0];
-    if (!cheapest) return;
-    onJob(key, { modelId, route: cheapest.route });
-  };
-
-  const chooseRoute = (key: JobKey, slot: JobSlot, route: string) => {
-    const found = PROVIDERS.find((p) => p === route);
-    if (found) onJob(key, { ...slot, route: found });
+    const model = models.find((m) => m.id === modelId);
+    const route = model ? cheapestProvider(model, inputs) : null;
+    if (route !== null) onJob(key, { modelId, route });
   };
 
   const blankCount = blanks(result.text).length;
@@ -205,6 +209,12 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
       {JOBS.map((job) => {
         const slot = jobs[job.key];
         const selling = slot ? providersSelling(slot.modelId, inputs) : [];
+        const missingModel = slot && !menu.some((m) => m.id === slot.modelId) ? slot.modelId : null;
+        const savedModel = missingModel ? models.find((m) => m.id === missingModel) : undefined;
+        const outside = savedModel
+          ? [...outsideModels, { id: savedModel.id, name: displayName(savedModel), score: savedModel.aa_index, inRange: false }].sort(rankModels)
+          : outsideModels;
+        const unavailableRoute = slot && !selling.some((row) => row.route === slot.route);
         return (
           <div key={job.key} className="job-row" data-job={job.key} data-empty={slot ? undefined : 'true'}>
             <p className="job-name">
@@ -222,7 +232,10 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
                 ))}
               </optgroup>
               <optgroup label="Outside your limits">
-                {outsideModels.map((m) => (
+                {missingModel && !savedModel && (
+                  <option value={missingModel} disabled>{missingModel} (unavailable)</option>
+                )}
+                {outside.map((m) => (
                   <option key={m.id} value={m.id}>{m.name}</option>
                 ))}
               </optgroup>
@@ -230,16 +243,21 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
             <select
               aria-label={`${job.label} provider`}
               value={slot?.route ?? ''}
-              disabled={!slot}
-              onChange={(e) => slot && chooseRoute(job.key, slot, e.target.value)}
+              disabled={!slot || selling.length === 0}
+              onChange={(e) => {
+                const found = selling.find((row) => row.route === e.target.value);
+                if (slot && found) onJob(job.key, { ...slot, route: found.route });
+              }}
             >
-              {slot
-                ? selling.length > 0
-                  ? selling.map((row) => (
-                      <option key={row.route} value={row.route}>{PROVIDER_LABELS[row.route]}</option>
-                    ))
-                  : <option value={slot.route}>{slot.route}</option>
-                : <option value="">Provider</option>}
+              {!slot && <option value="">Provider</option>}
+              {slot && unavailableRoute && (
+                <option value={slot.route} disabled>
+                  {slot.route === 'custom' ? 'My endpoint' : PROVIDER_LABELS[slot.route]} (unavailable)
+                </option>
+              )}
+              {selling.map((row) => (
+                <option key={row.route} value={row.route}>{PROVIDER_LABELS[row.route]}</option>
+              ))}
             </select>
           </div>
         );
@@ -250,43 +268,66 @@ export function ExportPanel({ points, jobs, inputs, onJob }: Props) {
             key={f.key}
             type="button"
             role="tab"
+            id={`${formatId}-tab-${f.key}`}
+            aria-controls={`${formatId}-output-${f.key}`}
             aria-selected={format === f.key}
             tabIndex={format === f.key ? 0 : -1}
+            ref={(el) => {
+              formatTabRefs.current[i] = el;
+            }}
             onClick={() => setFormat(f.key)}
             onKeyDown={(e) => {
               const next = arrowTabKey(e, i, FORMATS.length);
-              if (next !== null) setFormat(FORMATS[next].key);
+              if (next === null) return;
+              setFormat(FORMATS[next].key);
+              formatTabRefs.current[next]?.focus();
             }}
           >
             {f.label}
           </button>
         ))}
       </div>
-      {format === 'prompt' && (
-        <div className="prompt-fields">
-          <label>
-            Your app
-            <input value={app} placeholder="e.g. my recipe site" onChange={(e) => setApp(e.target.value)} />
-          </label>
-          <label>
-            Language or framework
-            <input value={language} placeholder="e.g. Next.js" onChange={(e) => setLanguage(e.target.value)} />
-          </label>
+      {FORMATS.map(({ key }) => (
+        <div
+          key={key}
+          id={`${formatId}-output-${key}`}
+          role="tabpanel"
+          aria-labelledby={`${formatId}-tab-${key}`}
+          hidden={format !== key}
+        >
+          {format === key && (
+            <>
+              {key === 'prompt' && (
+                <div className="prompt-fields">
+                  <label>
+                    Your app
+                    <input value={app} placeholder="e.g. my recipe site" onChange={(e) => setApp(e.target.value)} />
+                  </label>
+                  <label>
+                    Language or framework
+                    <input value={language} placeholder="e.g. Next.js" onChange={(e) => setLanguage(e.target.value)} />
+                  </label>
+                </div>
+              )}
+              <div className="export-file">
+                <code>{result.fileName}</code>
+                <button type="button" className="copy-button" onClick={copyText}>{copyLabel}</button>
+              </div>
+              <pre className={key === 'prompt' ? 'export-code export-code--prompt' : 'export-code'} tabIndex={0} ref={codeRef}>
+                {renderOutput(result.text)}
+              </pre>
+              <ul className="export-notes">
+                {result.keys.length > 0 && (
+                  <li>Set {result.keys.join(' and ')} yourself. Keys are never asked for here.</li>
+                )}
+                {result.notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
-      )}
-      <div className="export-file">
-        <code>{result.fileName}</code>
-        <button type="button" className="copy-button" onClick={copyText}>{copyLabel}</button>
-      </div>
-      <pre className="export-code" tabIndex={0} ref={codeRef}>{renderOutput(result.text)}</pre>
-      <ul className="export-notes">
-        {result.keys.length > 0 && (
-          <li>Set {result.keys.join(' and ')} yourself. Keys are never asked for here.</li>
-        )}
-        {result.notes.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      ))}
     </div>
   );
 }

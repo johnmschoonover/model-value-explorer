@@ -421,6 +421,13 @@ select {
   font-size: 13px;
 }
 
+.export-code--prompt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 14.5px;
+}
+
 .export-blank {
   background: var(--gold);
   color: var(--deep);

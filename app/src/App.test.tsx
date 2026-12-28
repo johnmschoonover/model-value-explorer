@@ -249,13 +249,13 @@ describe('App', () => {
   });
 
   it('Use as main fills the job, and pressing it again empties it', async () => {
-    open('?prov=google');
+    open('?prov=openrouter');
     render(<App />);
-    fireEvent.click(point('google/gemini-helium'));
+    fireEvent.click(point(hy4));
     fireEvent.click(rangePanel().getByRole('button', { name: 'Use as main' }));
     const taken = rangePanel().getByRole('button', { name: 'Main model', pressed: true });
-    expect(point('google/gemini-helium').getAttribute('aria-pressed')).toBe('true');
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('main')).toBe('google:google/gemini-helium'));
+    expect(point(hy4).getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('main')).toBe(`nous:${hy4}`));
     fireEvent.click(taken);
     expect(rangePanel().getByRole('button', { name: 'Use as main', pressed: false })).toBeTruthy();
     await waitFor(() => expect(new URLSearchParams(window.location.search).has('main')).toBe(false));
@@ -329,11 +329,12 @@ describe('App', () => {
   });
 
   it('choosing a model in the panel and from the chart give the same result', () => {
+    open('?prov=openrouter');
     const fromPanel = (() => {
       const { unmount } = render(<App />);
       fireEvent.click(point(hy4));
       fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
-      const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+      const panel = screen.getByRole('tabpanel', { name: /^Use them/ });
       fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
       const provider = (within(panel).getByLabelText('Main provider') as HTMLSelectElement).value;
       const code = panel.querySelector('.export-code')?.textContent;
@@ -341,13 +342,13 @@ describe('App', () => {
       return { link: window.location.search, provider, code };
     })();
 
-    open('');
+    open('?prov=openrouter');
     const fromChart = (() => {
       const { unmount } = render(<App />);
       fireEvent.click(point(hy4));
       fireEvent.click(rangePanel().getByRole('button', { name: 'Use as main' }));
       fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
-      const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+      const panel = screen.getByRole('tabpanel', { name: /^Use them/ });
       const provider = (within(panel).getByLabelText('Main provider') as HTMLSelectElement).value;
       const code = panel.querySelector('.export-code')?.textContent;
       unmount();
@@ -355,14 +356,51 @@ describe('App', () => {
     })();
 
     expect(fromChart).toEqual(fromPanel);
+    expect(fromPanel.provider).toBe('nous');
+    expect(fromPanel.code).toContain('"nous/tencent/hy4"');
     expect(new URLSearchParams(fromPanel.link).get('main')).toBe(`nous:${hy4}`);
+  });
+
+  it('Price from can hide an assigned model on the chart without changing the job', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    edit('Main model', hy4);
+    edit('Main provider', 'openrouter');
+    const before = document.querySelector('.export-code')?.textContent;
+    expect(before).toContain('"openrouter/tencent/hy4"');
+
+    edit('Price from', 'google');
+    expect(chartPoints().some((p) => p.dataset.pointId === hy4)).toBe(false);
+    const modelMenu = screen.getByLabelText<HTMLSelectElement>('Main model');
+    expect(modelMenu.value).toBe(hy4);
+    const selected = modelMenu.selectedOptions[0];
+    expect(selected.textContent).toBe('Tencent: Hy4');
+    expect(selected.closest('optgroup')?.label).toBe('Outside your limits');
+    expect(value('Main provider')).toBe('openrouter');
+    expect(screen.getByRole('tab', { name: 'Use them (1)' })).toBeTruthy();
+    expect(document.querySelector('.export-code')?.textContent).toBe(before);
+    const link = await copyLink();
+    expect(link.searchParams.get('prov')).toBe('google');
+    expect(link.searchParams.get('main')).toBe(`openrouter:${hy4}`);
+  });
+
+  it('shows an unavailable saved provider instead of substituting a seller', () => {
+    open(`?main=google:${hy4}`);
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const provider = screen.getByLabelText<HTMLSelectElement>('Main provider');
+    expect(provider.selectedOptions[0].textContent).toBe('Google AI Studio (unavailable)');
+    expect(provider.selectedOptions[0].disabled).toBe(true);
+    expect(document.querySelector('.export-code')?.textContent).toContain('⟦main model⟧');
+    edit('Main provider', 'nous');
+    expect(document.querySelector('.export-code')?.textContent).toContain('"nous/tencent/hy4"');
   });
 
   it('the Use them tab label counts filled jobs', async () => {
     render(<App />);
     expect(screen.getByRole('tab', { name: 'Use them' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
-    const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+    const panel = screen.getByRole('tabpanel', { name: /^Use them/ });
     fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get('main')).toBe(`nous:${hy4}`),
@@ -377,7 +415,7 @@ describe('App', () => {
     const useTab = screen.getByRole('tab', { name: /^Use them/ });
     expect(useTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(useTab);
-    expect(screen.getByRole('tabpanel', { name: 'Fill in your models' }).hasAttribute('hidden')).toBe(false);
+    expect(screen.getByRole('tabpanel', { name: /^Use them/ }).hasAttribute('hidden')).toBe(false);
     fireEvent.keyDown(useTab, { key: 'ArrowLeft' });
     expect(screen.getByRole('tab', { name: 'Models in range' }).getAttribute('aria-selected')).toBe('true');
   });
@@ -385,7 +423,7 @@ describe('App', () => {
   it('the provider menu lists only providers that sell the model', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
-    const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+    const panel = screen.getByRole('tabpanel', { name: /^Use them/ });
     fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
     const providerMenu = within(panel).getByLabelText('Main provider') as HTMLSelectElement;
     const pricing = models.find((m) => m.id === hy4)?.provider_pricing;
@@ -399,7 +437,7 @@ describe('App', () => {
   it('changing provider changes the config', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
-    const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+    const panel = screen.getByRole('tabpanel', { name: /^Use them/ });
     fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
     const providerMenu = within(panel).getByLabelText('Main provider') as HTMLSelectElement;
     expect(providerMenu.value).toBe('nous');

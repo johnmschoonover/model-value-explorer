@@ -94,6 +94,30 @@ describe('ExportPanel', () => {
     expect(screen.getByText('config.yaml')).toBeTruthy();
   });
 
+  it('arrow keys move focus, selection and the visible format panel together', () => {
+    setup();
+    const openCode = screen.getByRole('tab', { name: 'OpenCode' });
+    const hermes = screen.getByRole('tab', { name: 'Hermes' });
+    const prompt = screen.getByRole('tab', { name: 'Prompt' });
+    openCode.focus();
+    for (const [from, key, to] of [
+      [openCode, 'ArrowRight', hermes],
+      [hermes, 'ArrowLeft', openCode],
+      [openCode, 'ArrowLeft', prompt],
+      [prompt, 'ArrowRight', openCode],
+    ] as const) {
+      fireEvent.keyDown(from, { key });
+      expect(document.activeElement).toBe(to);
+      expect(to.getAttribute('aria-selected')).toBe('true');
+      expect(to.tabIndex).toBe(0);
+      expect(from.getAttribute('aria-selected')).toBe('false');
+      expect(from.tabIndex).toBe(-1);
+      const output = screen.getByRole('tabpanel', { name: to.textContent ?? '' });
+      expect(to.getAttribute('aria-controls')).toBe(output.id);
+      expect(output.getAttribute('aria-labelledby')).toBe(to.id);
+    }
+  });
+
   it('the app and language fields appear only for Prompt', () => {
     setup();
     expect(screen.queryByLabelText('Your app')).toBeNull();
