@@ -1,45 +1,36 @@
-/* Model Value Explorer — no telemetry, no external fonts, no network. */
-
-:root {
-  color-scheme: light dark;
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-2: #eef0f4;
-  --text: #1a2233;
-  --muted: #5b6472;
-  --border: #d7dbe2;
-  --grid: #e3e6ec;
-  --accent: #3b5bdb;
-  --accent-soft: #edf2ff;
-  /* One colour token per pricing provider, named for its key in lib/types.ts (PROVIDERS).
-     The scatter resolves fill/stroke/background from var(--<key>), so a new provider needs a
-     token here (light + dark) and its registry entry in lib/types.ts — no other CSS. */
-  --nous: #3b5bdb;
-  --openrouter: #0f8a5f;
-  --google: #d14836;
-  --pinned: #b7791f;
-  --focus: #1a56db;
-  --shadow: 0 1px 3px rgb(16 24 40 / 8%);
+@font-face {
+  font-family: 'Commissioner Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/commissioner/files/commissioner-latin-wght-normal.woff2') format('woff2');
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151c;
-    --surface: #1b2029;
-    --surface-2: #232a36;
-    --text: #e8ebf1;
-    --muted: #9aa3b2;
-    --border: #333c4b;
-    --grid: #2a3140;
-    --accent: #8da2fb;
-    --accent-soft: #232c44;
-    --nous: #8da2fb;
-    --openrouter: #4ade9f;
-    --google: #f0836f;
-    --pinned: #e3b341;
-    --focus: #a5b8fc;
-    --shadow: 0 1px 3px rgb(0 0 0 / 40%);
-  }
+:root {
+  color-scheme: dark;
+  --sky: #13265a;
+  --deep: #0e1d47;
+  --bar: #1d3473;
+  --line: #35509a;
+  --edge: #6279b8;
+  --ink: #eef2fb;
+  --dim: #b9c7ea;
+  --gold: #ffd98a;
+  --red: #ff6b57;
+  --bg: var(--sky);
+  --surface: var(--deep);
+  --surface-2: var(--bar);
+  --text: var(--ink);
+  --muted: var(--dim);
+  --border: var(--line);
+  --grid: var(--line);
+  --accent: var(--gold);
+  --accent-soft: var(--bar);
+  --nous: var(--gold);
+  --openrouter: var(--ink);
+  --google: var(--red);
+  --pinned: var(--gold);
+  --focus: var(--gold);
 }
 
 * {
@@ -48,62 +39,228 @@
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  font-size: 15px;
-  line-height: 1.45;
+  background: var(--sky);
+  color: var(--ink);
+  font: 14.5px/1.4 'Commissioner Variable', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
-.app {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 20px 16px 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
 }
 
-/* ---------- header ---------- */
+::selection {
+  background: var(--gold);
+  color: var(--sky);
+}
 
 .app-header {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-start;
-  justify-content: space-between;
+  gap: 10px 16px;
+  align-items: center;
+  padding: 14px 28px;
 }
 
 .app-header h1 {
-  margin: 0 0 4px;
-  font-size: 1.5rem;
+  margin: 0 auto 0 0;
+  font-size: 20px;
+  font-weight: 650;
 }
 
-.tagline {
+.data-date {
   margin: 0;
-  color: var(--muted);
-  max-width: 62ch;
+  color: var(--dim);
+  font-size: 13.5px;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .copy-button,
-.unpin-button {
-  font: inherit;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 8px;
-  padding: 8px 14px;
+.unpin-button,
+.range-panel .row button {
+  border: 1px solid var(--edge);
+  background: transparent;
+  border-radius: 7px;
+  padding: 8px 13px;
   cursor: pointer;
-  box-shadow: var(--shadow);
+  min-height: 44px;
 }
 
-.copy-button:hover {
-  border-color: var(--accent);
+.copy-button:hover,
+.unpin-button:hover,
+.range-panel .row button:hover {
+  background: var(--bar);
+}
+
+.control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 12px 28px;
+  background: var(--bar);
+}
+
+.control-bar label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 9px;
+  color: var(--dim);
+}
+
+.control-bar input,
+.control-bar select {
+  background: var(--sky);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 7px 8px;
+  color: var(--ink);
+  font-weight: 600;
+  min-height: 44px;
+}
+
+.control-bar input {
+  width: 12ch;
+}
+
+.control-bar .limit {
+  border-color: var(--gold);
+}
+
+.budget-status {
+  margin: 0;
+  padding: 8px 28px;
+  color: var(--gold);
+  background: var(--deep);
+}
+
+.explorer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 444px;
+  align-items: start;
+}
+
+.explorer-grid .star-chart {
+  position: sticky;
+  top: 0;
+}
+
+.explorer-panel {
+  min-width: 0;
+  align-self: stretch;
+  background: var(--deep);
+  padding: 18px 24px 26px;
+}
+
+.explorer-panel h2 {
+  font-size: 15.5px;
+  font-weight: 600;
+  margin: 0 0 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.range-panel h3 {
+  font-size: 20px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.range-panel h4 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 18px 0 8px;
+}
+
+.range-panel .mut,
+.range-panel dt {
+  color: var(--dim);
+  font-size: 13.5px;
+}
+
+.range-panel .mut {
+  margin: 2px 0 0;
+}
+
+.range-panel .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin: 12px 0 14px;
+}
+
+.range-panel dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.range-panel .row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.range-panel .row button {
+  flex: 1 0 auto;
+  padding-inline: 8px;
+}
+
+.range-panel .row button[aria-pressed='true'] {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--deep);
+  font-weight: 700;
+}
+
+.range-panel :is(th, td) {
+  padding: 4px 0 4px 6px;
+  text-align: right;
+  white-space: normal;
+}
+
+.range-panel th {
+  position: static;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.range-panel :is(th, td):first-child {
+  text-align: left;
+  padding-left: 0;
+  overflow-wrap: anywhere;
+}
+
+.range-panel td button {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 44px;
+  text-align: left;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.range-panel td button:hover,
+.range-panel [data-selected='true'] td button {
+  text-decoration: underline var(--red);
+  text-underline-offset: 3px;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px 28px;
 }
 
 /* ---------- freshness ---------- */
@@ -190,7 +347,6 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: var(--shadow);
 }
 
 .calculator h2,
@@ -453,7 +609,6 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: var(--shadow);
   padding: 8px 10px;
   font-size: 0.8rem;
   max-width: 200px;
@@ -600,8 +755,13 @@ tr.row-pinned {
 /* ---------- footer ---------- */
 
 .app-footer {
+  padding: 14px 28px 28px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.85rem;
+}
+
+.app-footer p {
+  margin: 10px 0 0;
 }
 
 .muted {
@@ -627,9 +787,29 @@ tr.row-pinned {
   outline-offset: 2px;
 }
 
+@media (max-width: 1000px) {
+  .explorer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .explorer-grid .star-chart {
+    position: static;
+  }
+
+  .app-header,
+  .control-bar,
+  .budget-status,
+  .results,
+  .explorer-panel,
+  .app-footer {
+    padding-inline: 16px;
+  }
+}
+
 @media (max-width: 640px) {
-  .app {
-    padding: 12px 10px 32px;
+  .control-bar label {
+    flex: 1 1 45%;
+    flex-wrap: wrap;
   }
 
   .table-controls {
@@ -641,5 +821,13 @@ tr.row-pinned {
   .field input[type='search'] {
     width: 100%;
     min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
   }
 }

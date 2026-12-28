@@ -1,26 +1,9 @@
+@import '../styles.css';
 @import '@fontsource/alegreya/latin-500-italic.css';
 @import '@fontsource/alegreya/latin-600-italic.css';
 
-@font-face {
-  font-family: 'Commissioner Variable';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/commissioner/files/commissioner-latin-wght-normal.woff2') format('woff2');
-}
-
 .star-chart,
 .star-chart-preview {
-  --sky: #13265a;
-  --deep: #0e1d47;
-  --bar: #1d3473;
-  --line: #35509a;
-  --edge: #6279b8;
-  --ink: #eef2fb;
-  --dim: #b9c7ea;
-  --gold: #ffd98a;
-  --red: #ff6b57;
-
   color-scheme: dark;
   background: var(--sky);
   color: var(--ink);
