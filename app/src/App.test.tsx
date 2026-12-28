@@ -9,6 +9,7 @@ import { buildRows } from './lib/rows';
 import { PROVIDERS, PROVIDER_LABELS, type BudgetInputs } from './lib/types';
 
 const astra = 'openai/gpt-6.3-astra';
+const hy4 = 'tencent/hy4';
 
 function open(query: string) {
   window.history.replaceState(null, '', `/${query}`);
@@ -325,5 +326,103 @@ describe('App', () => {
     expect(point(astra).dataset.inRange).toBe('false');
     edit('Turns', '1000');
     expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it('choosing a model in the panel and from the chart give the same result', () => {
+    const fromPanel = (() => {
+      const { unmount } = render(<App />);
+      fireEvent.click(point(hy4));
+      fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+      const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+      fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
+      const provider = (within(panel).getByLabelText('Main provider') as HTMLSelectElement).value;
+      const code = panel.querySelector('.export-code')?.textContent;
+      unmount();
+      return { link: window.location.search, provider, code };
+    })();
+
+    open('');
+    const fromChart = (() => {
+      const { unmount } = render(<App />);
+      fireEvent.click(point(hy4));
+      fireEvent.click(rangePanel().getByRole('button', { name: 'Use as main' }));
+      fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+      const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+      const provider = (within(panel).getByLabelText('Main provider') as HTMLSelectElement).value;
+      const code = panel.querySelector('.export-code')?.textContent;
+      unmount();
+      return { link: window.location.search, provider, code };
+    })();
+
+    expect(fromChart).toEqual(fromPanel);
+    expect(new URLSearchParams(fromPanel.link).get('main')).toBe(`nous:${hy4}`);
+  });
+
+  it('the Use them tab label counts filled jobs', async () => {
+    render(<App />);
+    expect(screen.getByRole('tab', { name: 'Use them' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+    fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('main')).toBe(`nous:${hy4}`),
+    );
+    expect(screen.getByRole('tab', { name: 'Use them (1)' })).toBeTruthy();
+  });
+
+  it('arrow keys move between the side panel tabs', () => {
+    render(<App />);
+    const modelsTab = screen.getByRole('tab', { name: 'Models in range' });
+    fireEvent.keyDown(modelsTab, { key: 'ArrowRight' });
+    const useTab = screen.getByRole('tab', { name: /^Use them/ });
+    expect(useTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(useTab);
+    expect(screen.getByRole('tabpanel', { name: 'Fill in your models' }).hasAttribute('hidden')).toBe(false);
+    fireEvent.keyDown(useTab, { key: 'ArrowLeft' });
+    expect(screen.getByRole('tab', { name: 'Models in range' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('the provider menu lists only providers that sell the model', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+    fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
+    const providerMenu = within(panel).getByLabelText('Main provider') as HTMLSelectElement;
+    const pricing = models.find((m) => m.id === hy4)?.provider_pricing;
+    const selling = PROVIDERS.filter((p) => {
+      const price = pricing?.[p] ?? null;
+      return price !== null && typeof price.prompt === 'number' && typeof price.completion === 'number';
+    });
+    expect(Array.from(providerMenu.options).map((o) => o.value)).toEqual(selling);
+  });
+
+  it('changing provider changes the config', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    const panel = screen.getByRole('tabpanel', { name: 'Fill in your models' });
+    fireEvent.change(within(panel).getByLabelText('Main model'), { target: { value: hy4 } });
+    const providerMenu = within(panel).getByLabelText('Main provider') as HTMLSelectElement;
+    expect(providerMenu.value).toBe('nous');
+    const before = panel.querySelector('.export-code')?.textContent ?? '';
+    expect(before).toContain('"nous/tencent/hy4"');
+    fireEvent.change(providerMenu, { target: { value: 'openrouter' } });
+    const after = panel.querySelector('.export-code')?.textContent ?? '';
+    expect(after).not.toBe(before);
+    expect(after).toContain('"openrouter/tencent/hy4"');
+  });
+
+  it('app name and language never reach the URL', () => {
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole('tab', { name: /^Use them/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Prompt' }));
+    fireEvent.change(screen.getByLabelText('Your app'), { target: { value: 'Recipe Bot' } });
+    fireEvent.change(screen.getByLabelText('Language or framework'), { target: { value: 'Next.js' } });
+    expect(screen.getByText(/Add LLM support to Recipe Bot, written in Next.js\./)).toBeTruthy();
+    expect(window.location.search.toLowerCase()).not.toContain('recipe');
+    expect(window.location.search.toLowerCase()).not.toContain('next.js');
+    unmount();
+    expect(window.location.search.toLowerCase()).not.toContain('recipe');
+    expect(window.location.search.toLowerCase()).not.toContain('next.js');
+    expect(window.localStorage.length).toBe(0);
   });
 });

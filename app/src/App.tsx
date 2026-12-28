@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CompareStrip } from './components/CompareStrip';
 import { ControlBar } from './components/ControlBar';
+import { ExportPanel, arrowTabKey } from './components/ExportPanel';
 import { ModelTable } from './components/ModelTable';
 import { FreshnessBanner } from './components/FreshnessBanner';
 import { RangePanel, defaultSelection } from './components/RangePanel';
@@ -9,7 +10,7 @@ import { manifest, models, scoredModels } from './lib/data';
 import { formatTotal } from './lib/format';
 import { priceModels, type PricedModel } from './lib/range';
 import { pipelineRows } from './lib/rows';
-import type { JobKey } from './lib/types';
+import type { JobKey, JobSlot } from './lib/types';
 import {
   MAX_BUDGET,
   MAX_PINS,
@@ -19,6 +20,9 @@ import {
   type AppState,
   type SortKey,
 } from './lib/urlState';
+
+const PANEL_TABS = ['range', 'use'] as const;
+type PanelTab = (typeof PANEL_TABS)[number];
 
 const oldestSource = new Date(Math.min(
   ...Object.values(manifest.sources).map((source) => Date.parse(source.fetched_at)),
@@ -37,8 +41,10 @@ function budgetAbove(points: PricedModel[]): number {
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => parseState(window.location.search));
+  const [panelTab, setPanelTab] = useState<PanelTab>('range');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const copyTimer = useRef<number | null>(null);
+  const panelTabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [urlWriter] = useState(() => createUrlWriter());
 
   useEffect(() => {
@@ -94,6 +100,18 @@ export default function App() {
         [job]: s.jobs[job]?.modelId === model.id ? null : { modelId: model.id, route: provider },
       },
     }));
+
+  const onJob = (job: JobKey, slot: JobSlot | null) =>
+    setState((s) => ({ ...s, jobs: { ...s.jobs, [job]: slot } }));
+
+  const filledJobs = Object.values(state.jobs).filter((slot) => slot !== null).length;
+
+  const panelTabKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
+    const next = arrowTabKey(event, index, PANEL_TABS.length);
+    if (next === null) return;
+    setPanelTab(PANEL_TABS[next]);
+    panelTabRefs.current[next]?.focus();
+  };
 
   const onSort = (key: SortKey) =>
     setState((s) => ({
@@ -155,15 +173,64 @@ export default function App() {
             onSelect={onSelect}
           />
           <aside className="explorer-panel" aria-labelledby="range-heading">
-            <h2 id="range-heading">Models in range</h2>
-            <RangePanel
-              points={points}
-              turns={turns}
-              selectedId={selectedId}
-              jobs={state.jobs}
-              onSelect={onSelect}
-              onUse={onUse}
-            />
+            <div className="panel-tabs" role="tablist" aria-label="Side panel">
+              <button
+                type="button"
+                role="tab"
+                id="panel-tab-range"
+                aria-selected={panelTab === 'range'}
+                aria-controls="panel-range"
+                tabIndex={panelTab === 'range' ? 0 : -1}
+                ref={(el) => {
+                  panelTabRefs.current[0] = el;
+                }}
+                onClick={() => setPanelTab('range')}
+                onKeyDown={panelTabKeyDown(0)}
+              >
+                Models in range
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="panel-tab-use"
+                aria-selected={panelTab === 'use'}
+                aria-controls="panel-use"
+                tabIndex={panelTab === 'use' ? 0 : -1}
+                ref={(el) => {
+                  panelTabRefs.current[1] = el;
+                }}
+                onClick={() => setPanelTab('use')}
+                onKeyDown={panelTabKeyDown(1)}
+              >
+                Use them{filledJobs > 0 ? ` (${filledJobs})` : ''}
+              </button>
+            </div>
+            <div
+              className="explorer-panel-body"
+              role="tabpanel"
+              id="panel-range"
+              aria-labelledby="panel-tab-range"
+              hidden={panelTab !== 'range'}
+            >
+              <h2 id="range-heading">Models in range</h2>
+              <RangePanel
+                points={points}
+                turns={turns}
+                selectedId={selectedId}
+                jobs={state.jobs}
+                onSelect={onSelect}
+                onUse={onUse}
+              />
+            </div>
+            <div
+              className="explorer-panel-body"
+              role="tabpanel"
+              id="panel-use"
+              aria-label="Fill in your models"
+              hidden={panelTab !== 'use'}
+            >
+              <ExportPanel points={points} jobs={state.jobs} inputs={state} onJob={onJob} />
+            </div>
           </aside>
         </div>
 

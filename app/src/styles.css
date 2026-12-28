@@ -175,6 +175,35 @@ select {
   padding: 18px 24px 26px;
 }
 
+.panel-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+
+.panel-tabs [role='tab'] {
+  border: 1px solid transparent;
+  border-bottom: 0;
+  background: none;
+  border-radius: 7px 7px 0 0;
+  padding: 8px 13px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--dim);
+}
+
+.panel-tabs [role='tab']:hover {
+  color: var(--ink);
+}
+
+.panel-tabs [role='tab'][aria-selected='true'] {
+  background: var(--bar);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .explorer-panel h2 {
   font-size: 15.5px;
   font-weight: 600;
@@ -268,6 +297,141 @@ select {
 .range-panel [data-selected='true'] td button {
   text-decoration: underline var(--red);
   text-underline-offset: 3px;
+}
+
+/* ---------- use them panel ---------- */
+
+.export-panel h3 {
+  font-size: 20px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.export-panel > .mut {
+  margin: 2px 0 14px;
+  color: var(--dim);
+  font-size: 13.5px;
+}
+
+.job-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.job-row[data-empty='true'] {
+  border: 1px dashed var(--red);
+}
+
+.job-row .job-name {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.job-row .mut {
+  color: var(--dim);
+}
+
+.export-panel select {
+  width: 100%;
+  background: var(--sky);
+  border: 1px solid var(--dim);
+  border-radius: 6px;
+  padding: 7px 8px;
+  color: var(--ink);
+  min-height: 44px;
+}
+
+.export-panel select:disabled {
+  color: var(--dim);
+}
+
+.format-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0 12px;
+}
+
+.format-tabs [role='tab'] {
+  border: 1px solid var(--edge);
+  background: none;
+  border-radius: 7px;
+  padding: 7px 12px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--dim);
+}
+
+.format-tabs [role='tab'][aria-selected='true'] {
+  background: var(--bar);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.prompt-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.prompt-fields label {
+  display: block;
+  color: var(--dim);
+  font-weight: 600;
+}
+
+.prompt-fields input {
+  width: 100%;
+  margin-top: 4px;
+  background: var(--sky);
+  border: 1px solid var(--dim);
+  border-radius: 6px;
+  padding: 7px 8px;
+  color: var(--ink);
+  min-height: 44px;
+}
+
+.export-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+}
+
+.export-file code {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.export-code {
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--sky);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-size: 13px;
+}
+
+.export-blank {
+  background: var(--gold);
+  color: var(--deep);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.export-notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--dim);
 }
 
 .results {
