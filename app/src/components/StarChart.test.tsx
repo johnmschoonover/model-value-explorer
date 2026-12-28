@@ -106,4 +106,28 @@ describe('StarChart', () => {
     fireEvent.click(screen.getByRole('button', { name: /Costly.*outside your limits/ }));
     expect(onSelect.mock.calls).toEqual([['High'], ['Costly']]);
   });
+
+  it('selects the visible dot before an overlapping invisible hit circle', () => {
+    const onSelect = vi.fn();
+    const { container } = render(<StarChart {...defaults} onSelect={onSelect} points={[
+      priced('First', 40, 51, true, true),
+      priced('Neighbor', 40, 49.5, false, false),
+    ]} />);
+    const first = dot(container, 'First');
+    const neighbor = dot(container, 'Neighbor');
+    const x = Number(first.getAttribute('cx'));
+    const y = Number(first.getAttribute('cy'));
+    const neighborY = Number(neighbor.getAttribute('cy'));
+    const hit = (id: string) => container.querySelector(`[data-point-id="${id}"] .star-chart-hit`)!;
+    expect(neighborY - y).toBeGreaterThan(7 + 5 - 1);
+    expect(neighborY - y).toBeLessThan(13);
+
+    const svg = screen.getByRole('group', { name: 'AA index by total cost' });
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 30, 960, 600));
+    // jsdom does not hit-test SVG: the later circle receives the overlapping click.
+    fireEvent.click(hit('Neighbor'), { detail: 1, clientX: x + 20, clientY: y + 30 });
+    fireEvent.click(hit('Neighbor'), { detail: 1, clientX: x + 20, clientY: neighborY + 30 });
+    fireEvent.click(hit('Neighbor'), { detail: 1, clientX: x + 20, clientY: neighborY + 42 });
+    expect(onSelect.mock.calls).toEqual([['First'], ['Neighbor'], ['Neighbor']]);
+  });
 });
