@@ -28,9 +28,10 @@ turning both into turn cost, total cost, and points per dollar.
 
 Visitor workflow: pick a provider, set per-turn input/output token assumptions, a turn
 count, and a budget, then drag the chart's two limit lines — the budget cap and the
-minimum AA index — to see which models fit. The in-range list, the sortable table, and
-the comparison strip of up to four pinned models all follow the same limits, and the
-Pareto frontier is drawn over the in-range models. The export panel turns the chosen
+minimum AA index — to see which models fit. The in-range list follows both limits, and
+the Pareto frontier is drawn over the in-range models. The sortable table follows the
+minimum AA index and its own search, not the budget, and the comparison strip keeps up
+to four pinned models whatever the limits. The export panel turns the chosen
 models into a config or a prompt. Maintainer ritual: `python3 scripts/refresh.py`
 refetches sources past their TTL and commits the joined JSON; the app reads it at build
 time.
