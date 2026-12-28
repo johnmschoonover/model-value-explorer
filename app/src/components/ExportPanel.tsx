@@ -106,6 +106,10 @@ function renderOutput(text: string): ReactNode[] {
   return nodes;
 }
 
+function renderNote(note: string): ReactNode[] {
+  return note.split('`').map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : <Fragment key={i}>{part}</Fragment>));
+}
+
 /** Moves tab focus with the arrow keys; null when the key is not an arrow. */
 export function arrowTabKey(event: KeyboardEvent, index: number, count: number): number | null {
   const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
@@ -494,7 +498,7 @@ export function ExportPanel({ points, jobs, extra, inputs, onJob, onExtra }: Pro
                   <li>Set {result.keys.join(' and ')} yourself. Keys are never asked for here.</li>
                 )}
                 {result.notes.map((note) => (
-                  <li key={note}>{note}</li>
+                  <li key={note}>{renderNote(note)}</li>
                 ))}
               </ul>
             </>
