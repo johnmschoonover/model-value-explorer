@@ -55,16 +55,18 @@ export default function App() {
 
   const patch = (p: Partial<AppState>) => setState((s) => ({ ...s, ...p }));
   const { budget, turns, inputTokens, cacheHitPct, outputTokens, floor, providerMode } = state;
-  const points = useMemo(
-    () => priceModels(models, providerMode, { budget, turns, inputTokens, cacheHitPct, outputTokens }, floor),
-    [providerMode, budget, turns, inputTokens, cacheHitPct, outputTokens, floor],
-  );
+  const points = useMemo(() => {
+    const priced = priceModels(models, providerMode, { budget, turns, inputTokens, cacheHitPct, outputTokens }, floor);
+    if (budget !== MAX_BUDGET) return priced;
+    // Over-cap points cannot dominate cheaper points, so the remaining frontier still holds.
+    return priced.map((p) => p.total > MAX_BUDGET ? { ...p, inRange: false, onFrontier: false } : p);
+  }, [providerMode, budget, turns, inputTokens, cacheHitPct, outputTokens, floor]);
   const selectedId = points.some((p) => p.model.id === state.selected)
     ? state.selected
     : defaultSelection(points);
   const onSelect = (selected: string) => patch({ selected });
-  const clearLimits = () => patch({ budget: budgetAbove(points), floor: 0 });
-  const overCap = budget === MAX_BUDGET && points.some((p) => !p.inRange && p.total > budget);
+  const clearLimits = () => patch({ budget: budgetAbove(points), floor: 0, selected: selectedId ?? state.selected });
+  const overCap = budget === MAX_BUDGET && points.some((p) => p.total > MAX_BUDGET);
 
   const rows = useMemo(() => pipelineRows(models, state), [state]);
   const pinnedModels = useMemo(

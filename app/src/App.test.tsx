@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import { scoredModels } from './lib/data';
+import { manifest, scoredModels } from './lib/data';
 
 const astra = 'openai/gpt-6.3-astra';
 
@@ -132,7 +132,10 @@ describe('App', () => {
     expect(value('Output tokens')).toBe('2000');
     expect(value('Minimum AA index')).toBe('45');
     expect(chartPoints().some((p) => p.getAttribute('aria-pressed') === 'true')).toBe(true);
-    expect(screen.getByText('Oldest data from', { exact: false }).textContent).toContain('December 27, 2026');
+    const oldest = new Date(Math.min(...Object.values(manifest.sources).map((source) => Date.parse(source.fetched_at))));
+    const time = within(screen.getByText('Oldest data from', { exact: false })).getByRole('time');
+    expect(time.getAttribute('datetime')).toBe(oldest.toISOString());
+    expect(time.textContent).toBe(oldest.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' }));
     expect(screen.getByRole('list', { name: 'Data freshness' }).children).toHaveLength(4);
   });
 
