@@ -17,6 +17,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Node 25+ has its own localStorage, which hides jsdom's.
+    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
     include: ['src/**/*.test.{ts,tsx}'],
   },
 });
