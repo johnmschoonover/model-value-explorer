@@ -256,6 +256,7 @@ describe('ExportPanel', () => {
     fireEvent.change(field('Key variable name'), { target: { value: secret } });
     const warning = "That looks like a key. Enter the variable's name instead.";
     expect(screen.getByText(warning)).toBeTruthy();
+    expect((field('Key variable name') as HTMLInputElement).value).toBe('');
     for (const name of ['OpenCode', 'Hermes', 'LiteLLM', 'Prompt']) {
       fireEvent.click(screen.getByRole('tab', { name }));
       expect(codeText()).not.toContain(secret);
@@ -272,6 +273,16 @@ describe('ExportPanel', () => {
     fireEvent.change(field('Key variable name'), { target: { value: 'MY_API_KEY' } });
     expect(screen.queryByText(warning)).toBeNull();
     expect(codeText()).toContain('{env:MY_API_KEY}');
+  });
+
+  it('an invalid variable name is explained and left out of the output', () => {
+    render(<InteractivePanel />);
+    fireEvent.change(field('Main model'), { target: { value: hy4 } });
+    fireEvent.change(field('Main provider'), { target: { value: 'custom' } });
+    fireEvent.change(field('Key variable name'), { target: { value: 'example sentence' } });
+    expect(screen.getByRole('alert').textContent).toContain('letters, numbers and underscores');
+    expect(codeText()).not.toContain('example sentence');
+    expect(codeText()).toContain('⟦key variable⟧');
   });
 
   it('extra models appear in OpenCode and LiteLLM output', () => {

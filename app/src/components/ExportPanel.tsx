@@ -203,7 +203,13 @@ function ProviderMenu({ label, slot, selling, onChange }: ProviderMenuProps) {
 
 function looksLikeKey(value: string): boolean {
   const text = value.trim();
-  return text.startsWith('sk-') || (text.length > 30 && !text.includes('_'));
+  if (/^(sk-|AIza|gsk_|hf_|ghp_|xai-)/.test(text)) return true;
+  if (text.length > 30 && !text.includes('_')) return true;
+  return text.length >= 20 && /[a-z]/.test(text) && /[A-Z]/.test(text) && /\d/.test(text);
+}
+
+function isVariableName(value: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
 }
 
 function extraLabel(slot: JobSlot): string {
@@ -227,6 +233,7 @@ export function ExportPanel({ points, jobs, extra, inputs, onJob, onExtra }: Pro
   const [language, setLanguage] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [keyEnv, setKeyEnv] = useState('');
+  const [keyRefused, setKeyRefused] = useState(false);
   const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [copy, setCopy] = useState<'idle' | 'copied' | 'selected'>('idle');
   const copyTimer = useRef<number | null>(null);
@@ -253,7 +260,13 @@ export function ExportPanel({ points, jobs, extra, inputs, onJob, onExtra }: Pro
       customModelIds.push(slot.modelId);
     }
   }
-  const keyRefused = looksLikeKey(keyEnv);
+  const keyName = isVariableName(keyEnv.trim()) ? keyEnv.trim() : '';
+
+  const changeKeyEnv = (value: string) => {
+    const refused = looksLikeKey(value);
+    setKeyRefused(refused);
+    setKeyEnv(refused ? '' : value);
+  };
 
   const result = useMemo(
     () =>
@@ -263,14 +276,14 @@ export function ExportPanel({ points, jobs, extra, inputs, onJob, onExtra }: Pro
           fast: jobs.fast,
           fallback: jobs.fallback,
           extra,
-          endpoint: { baseUrl, keyEnv: looksLikeKey(keyEnv) ? '' : keyEnv, modelNames },
+          endpoint: { baseUrl, keyEnv: keyName, modelNames },
           inputs,
           app,
           language,
         },
         models,
       ),
-    [format, jobs, extra, inputs, app, language, baseUrl, keyEnv, modelNames],
+    [format, jobs, extra, inputs, app, language, baseUrl, keyName, modelNames],
   );
 
   const chooseModel = (key: JobKey, modelId: string) => {
@@ -397,12 +410,17 @@ export function ExportPanel({ points, jobs, extra, inputs, onJob, onExtra }: Pro
           </label>
           <label>
             Key variable name
-            <input value={keyEnv} placeholder="MY_API_KEY" onChange={(e) => setKeyEnv(e.target.value)} />
+            <input value={keyEnv} placeholder="MY_API_KEY" autoComplete="off" onChange={(e) => changeKeyEnv(e.target.value)} />
           </label>
           <p className="field-hint">The name of the variable, not the key itself.</p>
           {keyRefused && (
             <p className="field-warning" role="alert">
               That looks like a key. Enter the variable's name instead.
+            </p>
+          )}
+          {keyEnv.trim() !== '' && keyName === '' && (
+            <p className="field-warning" role="alert">
+              Use only letters, numbers and underscores, and don't start with a number.
             </p>
           )}
           {customModelIds.map((id) => (
