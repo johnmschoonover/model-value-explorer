@@ -275,6 +275,10 @@ export default function App() {
           calls, no telemetry. Prices in {manifest.pricing_unit.replace(/_/g, ' ')}. Capability:
           Artificial Analysis Intelligence Index (0–100).
         </p>
+        <p>
+          Scores: <a href="https://artificialanalysis.ai">Artificial Analysis</a> via{' '}
+          <a href="https://openrouter.ai/rankings">OpenRouter</a>.
+        </p>
       </footer>
     </div>
   );

@@ -123,7 +123,7 @@ The pipeline and its tests are standard library only (see `requirements.txt`); P
 | `data/sources/nous_pricing.json` | Nous Portal model catalog prices | 24 h |
 | `data/sources/openrouter_pricing.json` | OpenRouter catalog prices, context, modalities | 24 h |
 | `data/sources/google_pricing.json` | Google AI Studio (Gemini API) list prices | 24 h |
-| `data/sources/aa_index.json` | Artificial Analysis Intelligence Index per model page | 168 h (7 d) |
+| `data/sources/aa_index.json` | Artificial Analysis Intelligence Index, from OpenRouter's model list | 168 h (7 d) |
 
 Each cache file is `{"fetched_at", "expires_at", "count", "data"}`. A file is reused while
 `now < expires_at`; `expires_at` is derived from `fetched_at + TTL` when missing, and unreadable
@@ -145,9 +145,10 @@ metadata counts as stale so a corrupt cache triggers a refetch instead of being 
    cache-cell "storage price" clauses are stripped. A dated price ("$0.75 through Dec 31, 2026;
    $1.50 after") takes the amount in effect on the refresh date (UTC), and a price tiered by
    prompt length takes the base (<= 200k tokens) tier.
-4. **Artificial Analysis Intelligence Index** — `https://artificialanalysis.ai/sitemap.xml`
-   gives the model slugs; each model page is fetched (8 concurrent workers, 45 s timeout) and its
-   embedded release entry is read for `intelligenceIndex`.
+4. **Artificial Analysis Intelligence Index** — read from the same public OpenRouter model list
+   (`benchmarks.artificial_analysis.intelligence_index`), not from artificialanalysis.ai.
+   OpenRouter's API reference asks anyone republishing the scores to credit Artificial Analysis;
+   the page footer does.
 
 ### Adding a pricing provider
 
@@ -163,28 +164,16 @@ no further change.
 
 ### Capability scoring rules
 
-- A model page embeds one release entry per model. Each entry belonging to that page's model is
-  read by brace-matching its own JSON object (never a fixed character window: pages can carry a
-  kilobyte of `modelSpecs`/benchmarks between the slug and its score, and a window bleeds into the
-  neighbouring model's entry). A page lists effort variants of the same model with different
-  indices; the **numeric maximum** is taken (best effort).
-- AA publishes `intelligenceIndex: null` for deprecated/superseded models. That is recorded as
-  `null`, and `data/models.json` keeps `aa_index: null`. **Never invent a score.** Null means
+- OpenRouter publishes each model's best score across the configurations Artificial Analysis
+  tested, such as reasoning levels, rounded to a whole number.
+- Scores attach by exact model id, so a provider that lists a model under a different id shows it
+  as unscored.
+- Variants such as `:batch`, `:tee` and `:free` stay unscored: they are the same model sold on
+  other terms, and a batch price is not comparable with a live one.
+- **Never invent a score.** A missing or `null` index becomes `aa_index: null`. Null means
   "unscored", not zero, and unscored models must be excluded from index-driven charts.
-- AA slugs map onto provider model ids by normalising both sides (lowercase, drop everything that
-  is not alphanumeric) and comparing against the part after `/` in the model id. Ten slugs need
-  an explicit table (`AA_SLUG_MODEL_OVERRIDES` in `scripts/refresh.py`):
-  `mistral-5-0-flash → mistralai/mistral-5-flash`, `amazon-ergo → amazon/ergo-1.0`,
-  `reflection-beam → reflection/beam-1.0-501b-a23b`, `tencent-hy4 → tencent/hy4`,
-  `tencent-hy4-flash → tencent/hy4-flash`, `mistral-5-0-nano → mistralai/mistral-5-nano`,
-  `mistral-large-4 → mistralai/mistral-large-4-0`, `ernie-5-5-flash → baidu/ernie-5.5-flash-preview`,
-  `muse-glimmer → meta/muse-glimmer-30b`, `deepseek-v4-1-flash → deepseek/deepseek-v4.1-flash-1214`.
-- AA reuses an undated page for the newest dated build of a model. When the entry's name carries a
-  build number that the matched id does not, the refresh prints a warning: update the table.
-- `muse-wonder-full` is deliberately skipped: AA lists both it and `muse-wonder` while Nous
-  Portal lists one `muse-wonder`, so choosing a score would be a guess.
-- Only ids that exist in a pricing catalog become records. An AA page with no priced counterpart
-  is dropped rather than invented into the dataset.
+- Only ids that exist in a pricing catalog become records. A scored id with no price is dropped
+  rather than invented into the dataset.
 
 ## Data contract (read this before rendering prices)
 
@@ -216,7 +205,7 @@ no further change.
   simply has `null` there.
 - `context_window` and `modalities` come from OpenRouter (Nous publishes neither); `null` when the
   model is not listed there.
-- `aa_index` is `null` unless AA publishes a numeric index for the model (see the mapping rules
+- `aa_index` is `null` unless OpenRouter lists an AA index for the model (see the scoring rules
   above). Expect most models to be unscored: on 2026-12-28, 508 of the 553 records carry
   `aa_index: null` and only 45 have a number.
 
@@ -234,8 +223,8 @@ no further change.
                            "ttl_hours": 24.0, "status": "fresh"},
     "google_pricing":     {"fetched_at": "...", "expires_at": "...", "count": 14,
                            "ttl_hours": 24.0, "status": "fresh"},
-    "aa_index":           {"fetched_at": "...", "expires_at": "...", "count": 545,
-                           "ttl_hours": 168.0, "status": "fresh", "with_numeric_index": 48}
+    "aa_index":           {"fetched_at": "...", "expires_at": "...", "count": 45,
+                           "ttl_hours": 168.0, "status": "fresh"}
   }
 }
 ```
@@ -256,7 +245,7 @@ Portal catalog and no authentication material.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 69 tests, no network
+python3 -m unittest discover -s tests -v    # 52 tests, no network
 cd app && npm test                          # 198 vitest tests (jsdom), no network
 cd app && npm run test:browser              # builds the app, then tests it in Chromium
 ```
@@ -266,12 +255,10 @@ and desktop sizes. Run `npx playwright install --only-shell chromium` once first
 `PW_CHROMIUM` to a Chromium you already have. They are not part of CI or the pre-commit hooks.
 
 Covered (pipeline): TTL skip decisions (fresh, expired, `expires_at` vs `fetched_at`, corrupt
-metadata), on-disk cache file round-trip and force behaviour, AA page parsing against saved
-fixtures (escaped-quote payloads, effort-variant maximum, `null` index, unrelated slugs on the
-same page), Google pricing-markdown parsing against a saved fixture (dated promo prices,
+metadata), on-disk cache file round-trip and force behaviour, reading scores from the
+OpenRouter model list (missing, `null` and out-of-range values), Google pricing-markdown parsing against a saved fixture (dated promo prices,
 multimodal-input labels, per-minute/per-image exclusions, shared-pricing sections, cache-cell
-storage clauses), slug → model id normalisation including every override and the
-`muse-wonder-full` skip, absent-vs-zero cache prices, per-token → per-million conversion,
+storage clauses), attaching scores by exact model id, absent-vs-zero cache prices, per-token → per-million conversion,
 single-provider models, and an offline end-to-end `main()` run across all four sources (files
 written, second run skips everything, `--source` refreshes only what it names).
 
