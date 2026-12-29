@@ -2,9 +2,10 @@
 """Refresh Model Value Explorer's static data: per-provider pricing + AA index.
 
 Pricing sources (Nous Portal, OpenRouter, Google AI Studio) and the capability source
-(Artificial Analysis) are fetched, cached individually under ``data/sources/`` with their own
-TTL, then joined into ``data/models.json`` + ``data/manifest.json``. The web app (MVE-02) never
-calls the network; it reads only the JSON baked here.
+(Artificial Analysis scores, as published in OpenRouter's model list) are fetched, cached
+individually under ``data/sources/`` with their own TTL, then joined into ``data/models.json`` +
+``data/manifest.json``. The web app (MVE-02) never calls the network; it reads only the JSON
+baked here.
 
 Adding a pricing provider means adding one ``SourceSpec`` (role "pricing"), one fetcher in
 ``FETCHERS`` and one normaliser in ``NORMALISERS`` — the join, manifest and summary pick it up
@@ -51,7 +52,6 @@ Exit codes
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import html
 import json
 import math
@@ -125,42 +125,6 @@ GO_STORAGE_CLAUSE_RE = re.compile(
     rf"(?:\s*{GO_DATE_PHRASE}\.?)?",
     re.I,
 )
-
-AA_SITEMAP_URL = "https://artificialanalysis.ai/sitemap.xml"
-AA_MODEL_URL = "https://artificialanalysis.ai/models/{slug}"
-AA_SLUG_RE = re.compile(r"https://artificialanalysis\.ai/models/([A-Za-z0-9._%+-]+)")
-AA_WORKERS = 8
-AA_TIMEOUT = 45
-AA_RETRIES = 3
-# Sanity cap on how large one release entry object may be before it is treated as a runaway
-# brace match rather than an entry (measured entries are < 2 KB; pages are ~700 KB).
-AA_MAX_ENTRY_BYTES = 200_000
-AA_INDEX_RE = re.compile(r'"intelligenceIndex"\s*:\s*(null|-?[0-9]+(?:\.[0-9]+)?)')
-AA_SLUG_TOKEN_RE = re.compile(r"[A-Za-z0-9._\-]")
-
-# AA slug -> provider model id, for the cases where AA's slug does not normalise onto the
-# model part of any provider id (verified against live data on 2026-12-28).
-AA_SLUG_MODEL_OVERRIDES = {
-    "mistral-5-0-flash": "mistralai/mistral-5-flash",
-    "amazon-ergo": "amazon/ergo-1.0",
-    "reflection-beam": "reflection/beam-1.0-501b-a23b",
-    "tencent-hy4": "tencent/hy4",
-    "tencent-hy4-flash": "tencent/hy4-flash",
-    "mistral-5-0-nano": "mistralai/mistral-5-nano",
-    "mistral-large-4": "mistralai/mistral-large-4-0",
-    "ernie-5-5-flash": "baidu/ernie-5.5-flash-preview",
-    "muse-glimmer": "meta/muse-glimmer-30b",
-    # AA's undated page follows DeepSeek's newest build; the undated provider id stays on 0910.
-    "deepseek-v4-1-flash": "deepseek/deepseek-v4.1-flash-1214",
-}
-
-# Ambiguous: Artificial Analysis has both `muse-wonder` and `muse-wonder-full` while Nous
-# Portal lists only one `muse-wonder`. Assigning the "full" score would be a guess.
-AA_SLUG_SKIP = frozenset({"muse-wonder-full"})
-
-# A dated build in an AA display name, e.g. "DeepSeek V4.1 Flash 1214".
-AA_BUILD_RE = re.compile(r"\b\d{4}\b")
-
 
 # --------------------------------------------------------------------------- sources
 
@@ -480,21 +444,29 @@ def normalise_google_pricing(
     return out
 
 
-def normalise_aa(entries: dict) -> dict[str, dict]:
-    """Scraped AA entries -> {slug: {intelligence_index, name, release_date}}."""
+def normalise_aa(models: list) -> dict[str, dict]:
+    """OpenRouter /api/v1/models -> {model_id: {name, intelligence_index}}, scored models only."""
     out: dict[str, dict] = {}
-    for slug, entry in entries.items():
-        if not isinstance(slug, str) or not isinstance(entry, dict):
+    for entry in models:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
             continue
-        index = entry.get("intelligence_index")
-        record: dict = {
-            "intelligence_index": None if index is None else round(float(index), 6),
+        if ":" in entry["id"]:
+            continue  # ":batch", ":tee", ":free": other terms, not comparable on price
+        benchmarks = entry.get("benchmarks")
+        scores = (
+            benchmarks.get("artificial_analysis")
+            if isinstance(benchmarks, dict)
+            else None
+        )
+        index = scores.get("intelligence_index") if isinstance(scores, dict) else None
+        if isinstance(index, bool) or not isinstance(index, (int, float)):
+            continue
+        if not 0 <= index <= 100:
+            continue
+        out[entry["id"]] = {
+            "name": entry.get("name") or entry["id"],
+            "intelligence_index": round(float(index), 6),
         }
-        if entry.get("name"):
-            record["name"] = entry["name"]
-        if entry.get("release_date"):
-            record["release_date"] = entry["release_date"]
-        out[slug] = record
     return out
 
 
@@ -585,164 +557,12 @@ def fetch_google_pricing(force: bool) -> str:
     return text
 
 
-def discover_aa_slugs() -> list[str]:
-    """Model slugs listed in the Artificial Analysis sitemap."""
-    xml = http_get_text(AA_SITEMAP_URL)
-    # The bare /models/ index URL is not a model page.
-    slugs = {s.rstrip("-.") for s in AA_SLUG_RE.findall(xml)}
-    slugs = {s for s in slugs if s}
-    if not slugs:
-        raise RuntimeError("AA sitemap yielded no model slugs")
-    return sorted(slugs)
-
-
-def _match_brace(text: str, start: int) -> int | None:
-    """Index of the ``}`` closing the ``{`` at ``start``, skipping quoted content; None if open."""
-    depth = 0
-    in_string = False
-    escaped = False
-    for index in range(start, len(text)):
-        char = text[index]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return index
-    return None
-
-
-def _enclosing_object(text: str, pos: int) -> tuple[int, int] | None:
-    """Span of the innermost balanced ``{...}`` that contains ``pos`` (string-aware).
-
-    Scans candidate ``{`` positions leftwards from ``pos`` and returns the first whose matching
-    close-brace is still at or after ``pos``. This is what keeps a neighbouring release entry's
-    score from being read as this model's own.
-    """
-    cursor = pos
-    while True:
-        start = text.rfind("{", 0, cursor)
-        if start < 0:
-            return None
-        end = _match_brace(text, start)
-        if end is not None and end >= pos:
-            return start, end
-        if start == 0:
-            return None
-        cursor = start - 1
-
-
-def parse_aa_page(html: str, slug: str) -> dict:
-    """Best-effort intelligence index for one AA model page.
-
-    AA ships the page payload as an RSC stream with every quote escaped as \\"; unescape first.
-    A model page embeds one release entry per model, so every ``{"slug":"<slug>", ...}`` entry
-    belonging to *this* page's model is read through brace matching (never a fixed character
-    window — a real page can carry 1 KB of ``modelSpecs`` between the slug and its score, and a
-    window bleeds into the next model's entry). Pages list effort variants of the same model
-    with different indices -> take the numeric MAX. ``intelligenceIndex: null``
-    (deprecated/superseded) stays None; no entry with a score field stays a LookupError.
-    """
-    text = html.replace('\\"', '"')
-    needle = '"slug":"' + slug + '"'
-    values: list[float] = []
-    seen_null = False
-    name = None
-    release_date = None
-    for match in re.finditer(re.escape(needle), text):
-        after = match.end()
-        if AA_SLUG_TOKEN_RE.match(text[after : after + 1]):
-            continue  # `dbrx` must not match inside `dbrx-2`
-        span = _enclosing_object(text, match.start())
-        if span is None:
-            continue
-        start, end = span
-        if end - start > AA_MAX_ENTRY_BYTES:
-            continue
-        found = AA_INDEX_RE.search(text, after, end)
-        if found is None:
-            continue  # e.g. a creator object — no score of its own, contributes nothing
-        if found.group(1) == "null":
-            seen_null = True
-        else:
-            values.append(float(found.group(1)))
-        blob = text[start:end]
-        if name is None:
-            named = re.search(r'"name":"(.*?)"', blob)
-            if named:
-                name = named.group(1)
-        if release_date is None:
-            dated = re.search(r'"releaseDate":"(.*?)"', blob)
-            if dated:
-                release_date = dated.group(1)
-    if not values and not seen_null:
-        raise LookupError(f"no release entry for slug {slug!r} on its own page")
-    return {
-        "intelligence_index": max(values) if values else None,
-        "name": name,
-        "release_date": release_date,
-    }
-
-
-def fetch_aa(force: bool) -> dict:
-    """Scrape every AA model page for its intelligence index."""
-    slugs = discover_aa_slugs()
-    print(
-        f"    AA sitemap yielded {len(slugs)} model slugs; fetching with {AA_WORKERS} workers",
-        file=sys.stderr,
-    )
-    entries: dict[str, dict] = {}
-    failures: list[str] = []
-
-    def one(slug: str) -> tuple[str, dict | None, str]:
-        url = AA_MODEL_URL.format(slug=slug)
-        last_error = "unknown"
-        for attempt in range(AA_RETRIES):
-            try:
-                return (
-                    slug,
-                    parse_aa_page(http_get_text(url, timeout=AA_TIMEOUT), slug),
-                    "",
-                )
-            except (
-                LookupError
-            ) as exc:  # page simply has no entry for itself; nothing to retry
-                return slug, None, str(exc)
-            except Exception as exc:
-                last_error = f"{type(exc).__name__}: {exc}"
-        return slug, None, last_error
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=AA_WORKERS) as pool:
-        for slug, entry, error in pool.map(one, slugs):
-            if entry is not None:
-                entries[slug] = entry
-            else:
-                failures.append(f"{slug}: {error}")
-    if failures:
-        print(
-            f"    AA: {len(failures)} page(s) yielded no index (first: {failures[0]})",
-            file=sys.stderr,
-        )
-    if not entries:
-        raise RuntimeError("no AA model page produced a release entry")
-    return entries
-
-
 FETCHERS = {
     "nous_pricing": fetch_nous,
     "openrouter_pricing": fetch_openrouter,
     "google_pricing": fetch_google_pricing,
-    "aa_index": fetch_aa,
+    # The scores ride along in the public model list, credited to Artificial Analysis.
+    "aa_index": fetch_openrouter,
 }
 
 
@@ -867,32 +687,13 @@ def refresh_source(spec: SourceSpec, force: bool, now: datetime) -> dict:
 # --------------------------------------------------------------------------- join
 
 
-def normalise_key(text: object) -> str:
-    """Lowercase, strip everything that is not alphanumeric — the AA slug <-> model id key."""
-    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
-
-
-def model_part(model_id: str) -> str:
-    return model_id.split("/", 1)[1] if "/" in model_id else model_id
-
-
 def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
     """Join every cached source into the app-facing record list.
 
     Canonical id space = union of the pricing providers' ids (driven by the SOURCES registry,
-    so adding a provider is a registry edit). AA attaches to those ids through the overrides
-    table and normalised slug matching; AA-only slugs are not invented into records.
+    so adding a provider is a registry edit). Scores attach by exact id; a scored id that no
+    provider prices is not invented into a record.
     """
-    diagnostics: dict = {
-        "aa_slugs": 0,
-        "aa_numeric": 0,
-        "aa_matched_slugs": 0,
-        "aa_skipped_slugs": sorted(AA_SLUG_SKIP),
-        "aa_override_hits": [],
-        "aa_collisions": [],
-        "aa_build_mismatches": [],
-    }
-
     provider_data: dict[str, dict] = {}
     for spec in SOURCES:
         envelope = sources.get(spec.name)
@@ -907,60 +708,11 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
     }
     aa = provider_data.get("aa") or {}
 
-    diagnostics["aa_slugs"] = len(aa)
-    diagnostics["aa_numeric"] = sum(
-        1
-        for v in aa.values()
-        if isinstance(v, dict) and v.get("intelligence_index") is not None
-    )
-
     ids_by_provider: dict[str, set[str]] = {
         provider: {k for k in table if isinstance(k, str)}
         for provider, table in tables.items()
     }
     canonical_ids = set().union(*ids_by_provider.values()) if ids_by_provider else set()
-
-    # canonical id -> aa index
-    index_by_id: dict[str, float] = {}
-    id_by_norm_key: dict[str, list[str]] = {}
-    for model_id in canonical_ids:
-        id_by_norm_key.setdefault(normalise_key(model_part(model_id)), []).append(
-            model_id
-        )
-
-    def flag_build_mismatch(slug: str, name: object, model_id: str) -> None:
-        builds = AA_BUILD_RE.findall(name) if isinstance(name, str) else []
-        if any(build not in model_id for build in builds):
-            diagnostics["aa_build_mismatches"].append(
-                {"slug": slug, "name": name, "id": model_id}
-            )
-
-    for slug, entry in sorted(aa.items()):
-        if not isinstance(entry, dict) or slug in AA_SLUG_SKIP:
-            continue
-        index = entry.get("intelligence_index")
-        if index is None:
-            continue  # nulls carry no information to attach; models keep aa_index null
-        override = AA_SLUG_MODEL_OVERRIDES.get(slug)
-        if override is not None:
-            if override in canonical_ids:
-                index_by_id[override] = index
-                flag_build_mismatch(slug, entry.get("name"), override)
-                diagnostics["aa_override_hits"].append(slug)
-                diagnostics["aa_matched_slugs"] += 1
-            continue
-        key = normalise_key(slug)
-        candidates = id_by_norm_key.get(key, [])
-        if not candidates:
-            continue
-        diagnostics["aa_matched_slugs"] += 1
-        if len(candidates) > 1:
-            diagnostics["aa_collisions"].append(
-                {"slug": slug, "ids": sorted(candidates)}
-            )
-        for model_id in candidates:
-            index_by_id[model_id] = index
-            flag_build_mismatch(slug, entry.get("name"), model_id)
 
     def published(entries: list[dict], field: str) -> object:
         """Descriptive fields: first provider (in PROVIDERS order) that publishes one wins;
@@ -986,13 +738,13 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
                 "id": model_id,
                 "name": published(entries, "name") or model_id,
                 "provider_pricing": pricing,
-                "aa_index": index_by_id.get(model_id),
+                "aa_index": (aa.get(model_id) or {}).get("intelligence_index"),
                 "context_window": published(entries, "context_window") or None,
                 "modalities": published(entries, "modalities") or None,
             }
         )
 
-    diagnostics["ids"] = (
+    ids = (
         {provider: len(ids) for provider, ids in ids_by_provider.items()}
         | {"canonical": len(records)}
         | {
@@ -1003,20 +755,18 @@ def build_models(sources: dict[str, dict | None]) -> tuple[list[dict], dict]:
         }
         | {"with_numeric_aa": sum(1 for r in records if r["aa_index"] is not None)}
     )
-    return records, diagnostics
+    return records, ids
 
 
 def build_manifest(
     sources: dict[str, dict | None],
     records: list[dict],
-    diagnostics: dict,
     now: datetime,
 ) -> dict:
     manifest_sources = {}
     for spec in SOURCES:
         envelope = sources.get(spec.name)
-        data = (envelope or {}).get("data") if envelope else None
-        entry = {
+        manifest_sources[spec.name] = {
             "fetched_at": (envelope or {}).get("fetched_at"),
             "expires_at": (envelope or {}).get("expires_at"),
             "count": cached_count(envelope),
@@ -1027,9 +777,6 @@ def build_manifest(
                 "fresh" if source_is_fresh(envelope, spec.ttl_hours, now) else "stale"
             ),
         }
-        if spec.role == "capability" and isinstance(data, dict):
-            entry["with_numeric_index"] = diagnostics["aa_numeric"]
-        manifest_sources[spec.name] = entry
     return {
         "generated_at": iso(now),
         "pricing_unit": PRICING_UNIT,
@@ -1161,15 +908,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    models, diagnostics = build_models(sources)
-    for miss in diagnostics["aa_build_mismatches"]:
-        print(
-            f"refresh: warning: AA scores '{miss['name']}' but the score went to "
-            f"{miss['id']}; check AA_SLUG_MODEL_OVERRIDES['{miss['slug']}']",
-            file=sys.stderr,
-        )
+    models, ids = build_models(sources)
     write_json(MODELS_PATH, models)
-    manifest = build_manifest(sources, models, diagnostics, now)
+    manifest = build_manifest(sources, models, now)
     write_json(MANIFEST_PATH, manifest)
     if quiet is not None:
         print(
@@ -1181,7 +922,7 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "generated_at": manifest["generated_at"],
         "sources": records,
-        "models": diagnostics["ids"],
+        "models": ids,
         "files": {
             "models.json": display_path(MODELS_PATH),
             "manifest.json": display_path(MANIFEST_PATH),

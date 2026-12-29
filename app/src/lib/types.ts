@@ -25,7 +25,6 @@ export interface SourceMeta {
   fetched_at: string | null;
   status: string;
   ttl_hours: number;
-  with_numeric_index?: number;
 }
 
 export type SourceKey = 'aa_index' | 'nous_pricing' | 'openrouter_pricing' | 'google_pricing';

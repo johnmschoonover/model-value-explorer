@@ -257,101 +257,46 @@ class SourceFileRoundTrip(unittest.TestCase):
         self.assertFalse(spec.path.exists())
 
 
-# --------------------------------------------------------------------- AA page parsing
+# --------------------------------------------------------------------- score parsing
 
 
-class AaPageParsing(unittest.TestCase):
-    def test_reads_max_across_effort_variants_of_own_slug(self):
-        html = (FIXTURES / "aa_page_fixture.html").read_text(encoding="utf-8")
-        entry = refresh.parse_aa_page(html, "gpt-turbo-5")
-        self.assertEqual(entry["intelligence_index"], 51.25)  # 51.25 > 48.5 > 44.125
-        self.assertEqual(entry["name"], "GPT-Turbo 5")
-        self.assertEqual(entry["release_date"], "2026-11-01")
+class ScoreParsing(unittest.TestCase):
+    @staticmethod
+    def _model(model_id, index):
+        return {
+            "id": model_id,
+            "name": model_id.upper(),
+            "benchmarks": {"artificial_analysis": {"intelligence_index": index}},
+        }
 
-    def test_best_variant_wins_wherever_it_appears(self):
-        html = "".join(
-            '{"slug":"m","name":"M","intelligenceIndex":%s}' % score
-            for score in (44.1, 51.2, 48.5)
-        )
-        self.assertEqual(refresh.parse_aa_page(html, "m")["intelligence_index"], 51.2)
-
-    def test_neighbour_values_do_not_leak_into_this_models_score(self):
-        html = (FIXTURES / "aa_page_fixture.html").read_text(encoding="utf-8")
-        # other-model-9 (77.7) and another-model-3 (null) sit on the same page; neither may
-        # contaminate gpt-turbo-5's own best effort variant.
+    def test_scored_models_keep_their_id_name_and_rounded_index(self):
         self.assertEqual(
-            refresh.parse_aa_page(html, "gpt-turbo-5")["intelligence_index"], 51.25
-        )
-        self.assertEqual(
-            refresh.parse_aa_page(html, "other-model-9")["intelligence_index"], 77.7
+            refresh.normalise_aa([self._model("a/b", 36.7367742815907)]),
+            {"a/b": {"name": "A/B", "intelligence_index": 36.736774}},
         )
 
-    def test_slug_with_no_entry_on_the_page_raises(self):
-        html = (FIXTURES / "aa_page_fixture.html").read_text(encoding="utf-8")
-        with self.assertRaises(LookupError):
-            refresh.parse_aa_page(html, "model-that-is-not-on-this-page")
+    def test_zero_is_a_score(self):
+        scores = refresh.normalise_aa([self._model("a/b", 0)])
+        self.assertEqual(scores["a/b"]["intelligence_index"], 0.0)
 
-    def test_requires_the_escaped_quote_unescape_step(self):
-        html = (FIXTURES / "aa_page_fixture.html").read_text(encoding="utf-8")
-        with self.assertRaises(LookupError):
-            refresh.parse_aa_page(html.replace('\\"', "@@QUOTE@@"), "gpt-turbo-5")
+    def test_priced_variants_of_a_model_are_left_out(self):
+        models = [
+            self._model(f"a/b{tag}", 50) for tag in ("", ":batch", ":tee", ":free")
+        ]
+        self.assertEqual(list(refresh.normalise_aa(models)), ["a/b"])
 
-    def test_null_index_is_recorded_as_none_not_zero(self):
-        html = (FIXTURES / "aa_page_null_fixture.html").read_text(encoding="utf-8")
-        entry = refresh.parse_aa_page(html, "legacy-model")
-        self.assertIsNone(entry["intelligence_index"])
-
-    def test_null_beats_nothing_but_number_beats_null(self):
-        html = (FIXTURES / "aa_page_null_fixture.html").read_text(encoding="utf-8")
-        # live-model appears once, numeric, on legacy-model's page
-        self.assertEqual(
-            refresh.parse_aa_page(html, "live-model")["intelligence_index"], 60.0
-        )
-
-    def test_index_far_from_slug_but_inside_the_entry_is_found(self):
-        # Regression: a fixed character window lost 180 of 577 real pages because AA can put
-        # ~1 KB of modelSpecs/benchmarks between the slug and its own intelligenceIndex.
-        html = (FIXTURES / "aa_page_far_index_fixture.html").read_text(encoding="utf-8")
-        entry = refresh.parse_aa_page(html, "far-index-model")
-        self.assertEqual(entry["intelligence_index"], 42.5)
-        self.assertEqual(entry["name"], "Far Index Model")
-        self.assertEqual(entry["release_date"], "2026-09-09")
-        self.assertNotEqual(
-            entry["intelligence_index"], 99.9
-        )  # next-door-model's score
-
-    def test_slug_prefix_does_not_match_a_longer_slug(self):
-        html = '{"slug":"dbrx-2","name":"D","intelligenceIndex":10.0}'
-        with self.assertRaises(LookupError):
-            refresh.parse_aa_page(html, "dbrx")
-
-    def test_creator_object_without_a_score_is_not_an_entry(self):
-        # The slug appears only as a creator (no intelligenceIndex of its own) -> no entry.
-        html = '{"name":"M","creator":{"slug":"m","name":"M Labs","logo":"/img/logos/m.svg"}}'
-        with self.assertRaises(LookupError):
-            refresh.parse_aa_page(html, "m")
-
-    def test_explicit_null_entry_is_recorded_as_none(self):
-        html = (
-            '{"slug":"m","name":"M","intelligenceIndex":null,'
-            '"creator":{"slug":"m-labs","name":"M Labs"}}'
-        )
-        self.assertIsNone(refresh.parse_aa_page(html, "m")["intelligence_index"])
-
-    def test_index_outside_the_entry_object_is_not_hallucinated(self):
-        # AA_MAX_ENTRY_BYTES/brace matching: a score belonging to a *later* object is not this
-        # model's, even when it is the nearest score in the document.
-        html = (
-            '{"slug":"lonely-model","name":"L","creator":{"slug":"lab"}}'
-            + ("x" * 5000)
-            + '{"slug":"other","intelligenceIndex":9.9}'
-        )
-        with self.assertRaises(LookupError):
-            refresh.parse_aa_page(html, "lonely-model")
-
-    def test_real_escaping_style_is_handled_inline(self):
-        html = r"{\"slug\":\"m\",\"name\":\"M\",\"intelligenceIndex\":12.5}"
-        self.assertEqual(refresh.parse_aa_page(html, "m")["intelligence_index"], 12.5)
+    def test_models_without_a_usable_index_are_left_out(self):
+        unusable = (None, "50", True, float("nan"), -1, 101)
+        models = [self._model("a/b", index) for index in unusable]
+        models += [
+            {"id": "no/benchmarks"},
+            {"id": "null/benchmarks", "benchmarks": None},
+            {"id": "arena/only", "benchmarks": {"design_arena": []}},
+            {"id": "null/scores", "benchmarks": {"artificial_analysis": None}},
+            {"name": "no id"},
+            "not-a-dict",
+        ]
+        self.assertEqual(refresh.normalise_aa(models), {})
 
 
 # --------------------------------------------------------------------- Google pricing markdown
@@ -547,177 +492,39 @@ class GooglePricingParsing(unittest.TestCase):
         )
 
 
-# --------------------------------------------------------------------- slug -> model id
+# --------------------------------------------------------------------- score -> model id
 
 
-class SlugNormalisation(unittest.TestCase):
-    def test_normalise_key_strips_punctuation_and_case(self):
-        cases = {
-            "QwQ-32B-Preview": "qwq32bpreview",
-            "qwen2.5-32b-instruct": "qwen2532binstruct",
-            "Gemini 3.5 Flash-Lite": "gemini35flashlite",
-            "openai/gpt-5.2[2026-11-01]": "openaigpt5220261101",
-            "": "",
-            None: "",
-        }
-        for raw, expected in cases.items():
-            self.assertEqual(refresh.normalise_key(raw), expected, msg=repr(raw))
+class ScoreJoin(unittest.TestCase):
+    PRICE = {"pricing": {"prompt": 1.0, "completion": 2.0}}
 
-    def test_model_part_splits_off_the_provider(self):
+    def _scores(self, aa, **providers):
+        records, _ = refresh.build_models(self._sources(aa=aa, **providers))
+        return {r["id"]: r["aa_index"] for r in records}
+
+    def test_score_reaches_the_same_id_at_every_provider(self):
+        scores = self._scores(
+            {"google/gem": {"intelligence_index": 51.25}},
+            nous={"google/gem": self.PRICE},
+            google={"google/gem": self.PRICE},
+        )
+        self.assertEqual(scores, {"google/gem": 51.25})
+
+    def test_similar_ids_do_not_share_a_score(self):
+        scores = self._scores(
+            {"acme/one-1214": {"intelligence_index": 39.5}},
+            nous={"acme/one": self.PRICE, "other/one-1214": self.PRICE},
+            openrouter={"acme/one-1214": self.PRICE},
+        )
         self.assertEqual(
-            refresh.model_part("anthropic/claude-opus-5.6"), "claude-opus-5.6"
-        )
-        self.assertEqual(refresh.model_part("no-provider-slug"), "no-provider-slug")
-
-    def test_overrides_table_matches_the_known_cases(self):
-        self.assertEqual(
-            refresh.AA_SLUG_MODEL_OVERRIDES,
-            {
-                "mistral-5-0-flash": "mistralai/mistral-5-flash",
-                "amazon-ergo": "amazon/ergo-1.0",
-                "reflection-beam": "reflection/beam-1.0-501b-a23b",
-                "tencent-hy4": "tencent/hy4",
-                "tencent-hy4-flash": "tencent/hy4-flash",
-                "mistral-5-0-nano": "mistralai/mistral-5-nano",
-                "mistral-large-4": "mistralai/mistral-large-4-0",
-                "ernie-5-5-flash": "baidu/ernie-5.5-flash-preview",
-                "muse-glimmer": "meta/muse-glimmer-30b",
-                "deepseek-v4-1-flash": "deepseek/deepseek-v4.1-flash-1214",
-            },
+            scores, {"acme/one": None, "acme/one-1214": 39.5, "other/one-1214": None}
         )
 
-    def _deepseek_join(self, aa_name):
-        price = {"pricing": {"prompt": 1.0, "completion": 2.0}}
-        nous = {
-            "deepseek/deepseek-v4.1-flash": {"name": "V4.1 Flash", **price},
-            "deepseek/deepseek-v4.1-flash-1214": {"name": "V4.1 Flash 1214", **price},
-        }
-        aa = {"deepseek-v4-1-flash": {"intelligence_index": 39.5, "name": aa_name}}
-        records, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
-        return {r["id"]: r["aa_index"] for r in records}, diagnostics
-
-    def test_undated_deepseek_page_scores_the_1214_build_only(self):
-        scores, diagnostics = self._deepseek_join("DeepSeek V4.1 Flash 1214")
-        self.assertEqual(
-            scores,
-            {
-                "deepseek/deepseek-v4.1-flash": None,
-                "deepseek/deepseek-v4.1-flash-1214": 39.5,
-            },
+    def test_scored_id_without_a_price_creates_no_record(self):
+        scores = self._scores(
+            {"gone/model": {"intelligence_index": 40.0}}, nous={"a/b": self.PRICE}
         )
-        self.assertEqual(diagnostics["aa_build_mismatches"], [])
-
-    def test_override_left_behind_by_a_newer_build_is_flagged(self):
-        _, diagnostics = self._deepseek_join("DeepSeek V4.1 Flash 0305")
-        self.assertEqual(
-            diagnostics["aa_build_mismatches"],
-            [
-                {
-                    "slug": "deepseek-v4-1-flash",
-                    "name": "DeepSeek V4.1 Flash 0305",
-                    "id": "deepseek/deepseek-v4.1-flash-1214",
-                }
-            ],
-        )
-
-    def test_dated_score_on_an_undated_id_is_flagged(self):
-        nous = {
-            "acme/one": {"name": "One", "pricing": {"prompt": 1.0, "completion": 2.0}}
-        }
-        aa = {"one": {"intelligence_index": 20.0, "name": "Acme One 1130"}}
-        _, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
-        self.assertEqual(
-            [m["id"] for m in diagnostics["aa_build_mismatches"]], ["acme/one"]
-        )
-
-    def test_overrides_are_applied_during_join(self):
-        aa = {
-            slug: {"intelligence_index": 30.0 + i}
-            for i, slug in enumerate(sorted(refresh.AA_SLUG_MODEL_OVERRIDES))
-        }
-        aa["muse-wonder-full"] = {"intelligence_index": 46.0}
-        nous = {
-            model_id: {"name": model_id, "pricing": {"prompt": 1.0, "completion": 2.0}}
-            for model_id in refresh.AA_SLUG_MODEL_OVERRIDES.values()
-        }
-        # Its normalised model part equals the skipped slug, so only the skip rule keeps this
-        # model unscored — a strong test of the muse-wonder-full exclusion.
-        nous["meta/muse-wonder-full"] = {
-            "name": "Muse Wonder Full",
-            "pricing": {"prompt": 1.0, "completion": 2.0},
-        }
-        records, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
-        by_id = {r["id"]: r for r in records}
-        for expected_index, slug in enumerate(sorted(refresh.AA_SLUG_MODEL_OVERRIDES)):
-            model_id = refresh.AA_SLUG_MODEL_OVERRIDES[slug]
-            self.assertEqual(
-                by_id[model_id]["aa_index"], 30.0 + expected_index, msg=slug
-            )
-        # ambiguous slug must not attach anywhere
-        self.assertIsNone(by_id["meta/muse-wonder-full"]["aa_index"])
-        self.assertEqual(
-            diagnostics["aa_override_hits"], sorted(refresh.AA_SLUG_MODEL_OVERRIDES)
-        )
-        self.assertEqual(diagnostics["aa_skipped_slugs"], ["muse-wonder-full"])
-
-    def test_normalised_match_attaches_index_to_provider_id(self):
-        nous = {
-            "openai/gpt-turbo-5": {
-                "name": "GPT-Turbo 5",
-                "pricing": {"prompt": 1.25, "completion": 10.0},
-            }
-        }
-        aa = {"gpt-turbo-5": {"intelligence_index": 51.25}}
-        records, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
-        self.assertEqual(records[0]["aa_index"], 51.25)
-        self.assertEqual(diagnostics["aa_matched_slugs"], 1)
-
-    def test_dotted_and_punctuated_slugs_match(self):
-        openrouter = {
-            "qwen/qwen2.5-32b-instruct": {
-                "name": "Qwen2.5 32B Instruct",
-                "pricing": {"prompt": 0.1, "completion": 0.2},
-            }
-        }
-        aa = {"qwen2.5-32b-instruct": {"intelligence_index": 22.5}}
-        records, _ = refresh.build_models(self._sources(openrouter=openrouter, aa=aa))
-        self.assertEqual(records[0]["aa_index"], 22.5)
-
-    def test_aa_slug_without_a_priced_counterpart_creates_no_record(self):
-        nous = {
-            "meta/llama-4": {
-                "name": "Llama 4",
-                "pricing": {"prompt": 0.2, "completion": 0.4},
-            }
-        }
-        aa = {
-            "some-uncatalogued-model": {"intelligence_index": 40.0},
-            "llama-4": {"intelligence_index": 41.0},
-        }
-        records, diagnostics = refresh.build_models(self._sources(nous=nous, aa=aa))
-        self.assertEqual([r["id"] for r in records], ["meta/llama-4"])
-        self.assertEqual(records[0]["aa_index"], 41.0)
-        self.assertEqual(diagnostics["aa_matched_slugs"], 1)
-
-    def test_one_slug_matching_several_ids_is_flagged_and_shared(self):
-        nous = {
-            "acme/hybrid-1": {
-                "name": "A",
-                "pricing": {"prompt": 1.0, "completion": 1.0},
-            }
-        }
-        openrouter = {
-            "other/hybrid-1": {
-                "name": "B",
-                "pricing": {"prompt": 2.0, "completion": 2.0},
-            }
-        }
-        aa = {"hybrid-1": {"intelligence_index": 33.0}}
-        records, diagnostics = refresh.build_models(
-            self._sources(nous=nous, openrouter=openrouter, aa=aa)
-        )
-        self.assertEqual([r["aa_index"] for r in records], [33.0, 33.0])
-        self.assertEqual(len(diagnostics["aa_collisions"]), 1)
+        self.assertEqual(scores, {"a/b": None})
 
     @staticmethod
     def _sources(nous=None, openrouter=None, google=None, aa=None):
@@ -782,13 +589,13 @@ class NullAndPricingHandling(unittest.TestCase):
                 "modalities": ["text"],
             }
         }
-        aa = {"unscored-model": {"intelligence_index": None}}
+        aa = {}
         openrouter["unscored-model"] = {
             "name": "Unscored",
             "pricing": {"prompt": 5.0, "completion": 6.0},
         }
         records, _ = refresh.build_models(
-            SlugNormalisation._sources(nous=nous, openrouter=openrouter, aa=aa)
+            ScoreJoin._sources(nous=nous, openrouter=openrouter, aa=aa)
         )
         by_id = {r["id"]: r for r in records}
         self.assertEqual(by_id["only/nous"]["provider_pricing"]["openrouter"], None)
@@ -813,17 +620,12 @@ class NullAndPricingHandling(unittest.TestCase):
             )
             self.assertEqual(set(record["provider_pricing"]), set(refresh.PROVIDERS))
 
-    def test_normalisers_drop_unusable_rows_but_keep_null_capability(self):
+    def test_normalisers_drop_unusable_rows(self):
         nous = refresh.normalise_nous(
             {"a/b": {"prompt": "0.000001", "name": "A"}, "broken": "not-a-dict"}
         )
         self.assertEqual(list(nous), ["a/b"])
         self.assertEqual(nous["a/b"]["pricing"], {"prompt": 1.0})
-        aa = refresh.normalise_aa(
-            {"x": {"intelligence_index": None}, "y": {"intelligence_index": 9.0}}
-        )
-        self.assertIsNone(aa["x"]["intelligence_index"])
-        self.assertEqual(aa["y"]["intelligence_index"], 9.0)
         self.assertEqual(
             list(
                 refresh.normalise_openrouter(
@@ -881,13 +683,19 @@ class PipelineEndToEnd(unittest.TestCase):
             },
         },
     ]
-    AA = {
-        "model-a": {"intelligence_index": 65.2},
-        "model-b": {"intelligence_index": None},
-        "mistral-5-0-flash": {"intelligence_index": 36.7367742815907},
-        # attaches to the google/gemini-e2e record via normalised model-part matching
-        "gemini-e2e": {"intelligence_index": 71.5},
-    }
+    AA = [
+        {
+            "id": model_id,
+            "name": model_id,
+            "benchmarks": {"artificial_analysis": {"intelligence_index": index}},
+        }
+        for model_id, index in (
+            ("alpha/model-a", 65.2),
+            ("beta/model-b", None),
+            ("mistralai/mistral-5-flash", 36.7367742815907),
+            ("google/gemini-e2e", 71.5),
+        )
+    ]
 
     def setUp(self):
         self._saved = (
@@ -974,7 +782,7 @@ class PipelineEndToEnd(unittest.TestCase):
         self.assertEqual(
             by_id["mistralai/mistral-5-flash"]["aa_index"], 36.736774
         )  # rounded
-        # a model the new provider discovered, scored by AA through model-part matching
+        # a model the new provider discovered, scored through its exact id
         self.assertEqual(by_id["google/gemini-e2e"]["aa_index"], 71.5)
         self.assertEqual(by_id["google/gemini-e2e"]["name"], "Gemini E2E")
         self.assertEqual(
@@ -1012,7 +820,7 @@ class PipelineEndToEnd(unittest.TestCase):
         self.assertEqual(manifest["sources"]["nous_pricing"]["ttl_hours"], 24.0)
         self.assertEqual(manifest["sources"]["google_pricing"]["ttl_hours"], 24.0)
         self.assertEqual(manifest["sources"]["aa_index"]["ttl_hours"], 168.0)
-        self.assertEqual(manifest["sources"]["aa_index"]["with_numeric_index"], 3)
+        self.assertEqual(manifest["sources"]["aa_index"]["count"], 3)
         for entry in manifest["sources"].values():
             self.assertEqual(entry["status"], "fresh")
 
@@ -1069,8 +877,7 @@ class PipelineEndToEnd(unittest.TestCase):
     def test_manifest_marks_an_expired_source_stale(self):
         old = envelope(minutes_ago=25 * 60, data={"m": {}}, ttl_hours=24)
         sources = {spec.name: None for spec in refresh.SOURCES} | {"nous_pricing": old}
-        _, diagnostics = refresh.build_models(sources)
-        manifest = refresh.build_manifest(sources, [], diagnostics, NOW)
+        manifest = refresh.build_manifest(sources, [], NOW)
         self.assertEqual(manifest["sources"]["nous_pricing"]["status"], "stale")
 
     def test_all_sources_missing_exits_nonzero(self):
@@ -1100,7 +907,12 @@ class DataDirFlag(unittest.TestCase):
             "pricing": {"prompt": "0.000001"},
         }
     ]
-    AA = {"model": {"intelligence_index": 10.0}}
+    AA = [
+        {
+            "id": "x/model",
+            "benchmarks": {"artificial_analysis": {"intelligence_index": 10.0}},
+        }
+    ]
 
     def setUp(self):
         self._saved = (

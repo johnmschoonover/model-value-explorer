@@ -127,7 +127,7 @@
   }
  },
  {
-  "aa_index": 35.074252,
+  "aa_index": 35.0,
   "context_window": 1048576,
   "id": "amazon/ergo-1.0",
   "modalities": [
@@ -417,7 +417,7 @@
   }
  },
  {
-  "aa_index": 61.885799,
+  "aa_index": 62.0,
   "context_window": 1000000,
   "id": "anthropic/claude-fable-5.2",
   "modalities": [
@@ -537,7 +537,7 @@
   }
  },
  {
-  "aa_index": 34.152426,
+  "aa_index": 34.0,
   "context_window": 1000000,
   "id": "anthropic/claude-haiku-5.5",
   "modalities": [
@@ -913,7 +913,7 @@
   }
  },
  {
-  "aa_index": 55.132603,
+  "aa_index": 55.0,
   "context_window": 1000000,
   "id": "anthropic/claude-opus-5.5",
   "modalities": [
@@ -965,7 +965,7 @@
   }
  },
  {
-  "aa_index": 65.229731,
+  "aa_index": 65.0,
   "context_window": 1000000,
   "id": "anthropic/claude-opus-5.6",
   "modalities": [
@@ -1142,7 +1142,7 @@
   }
  },
  {
-  "aa_index": 52.201848,
+  "aa_index": 52.0,
   "context_window": 1000000,
   "id": "anthropic/claude-sonnet-5.5",
   "modalities": [
@@ -1194,7 +1194,7 @@
   }
  },
  {
-  "aa_index": 59.308382,
+  "aa_index": 59.0,
   "context_window": 1000000,
   "id": "anthropic/claude-sonnet-5.6",
   "modalities": [
@@ -1312,7 +1312,7 @@
   }
  },
  {
-  "aa_index": 28.911218,
+  "aa_index": 29.0,
   "context_window": 1024000,
   "id": "baidu/ernie-5.5-flash-preview",
   "modalities": [
@@ -1478,7 +1478,7 @@
   }
  },
  {
-  "aa_index": 5.908261,
+  "aa_index": 6.0,
   "context_window": 192000,
   "id": "cohere/command-a-plus",
   "modalities": [
@@ -1963,7 +1963,7 @@
   }
  },
  {
-  "aa_index": 31.371457,
+  "aa_index": 31.0,
   "context_window": 1048576,
   "id": "deepseek/deepseek-v4.1-flash-1017",
   "modalities": [
@@ -2032,7 +2032,7 @@
   }
  },
  {
-  "aa_index": 39.565035,
+  "aa_index": 40.0,
   "context_window": 1048576,
   "id": "deepseek/deepseek-v4.1-flash-1214",
   "modalities": [
@@ -2955,7 +2955,7 @@
   }
  },
  {
-  "aa_index": 55.315853,
+  "aa_index": 55.0,
   "context_window": 1048576,
   "id": "google/gemini-4-carbon",
   "modalities": [
@@ -3011,7 +3011,7 @@
   }
  },
  {
-  "aa_index": 50.886763,
+  "aa_index": 51.0,
   "context_window": 1048576,
   "id": "google/gemini-4-hydrogen",
   "modalities": [
@@ -3067,7 +3067,7 @@
   }
  },
  {
-  "aa_index": 59.390449,
+  "aa_index": 59.0,
   "context_window": 1048576,
   "id": "google/gemini-4-neon",
   "modalities": [
@@ -3198,7 +3198,7 @@
   }
  },
  {
-  "aa_index": 55.311601,
+  "aa_index": 55.0,
   "context_window": 1048576,
   "id": "google/gemini-helium",
   "modalities": [
@@ -3768,7 +3768,7 @@
   }
  },
  {
-  "aa_index": 29.538082,
+  "aa_index": 30.0,
   "context_window": 262144,
   "id": "inclusionai/ling-3.2-flash",
   "modalities": [
@@ -4163,7 +4163,7 @@
   }
  },
  {
-  "aa_index": 37.373163,
+  "aa_index": 37.0,
   "context_window": 1048576,
   "id": "meta/muse-ember-1.1",
   "modalities": [
@@ -4189,7 +4189,7 @@
   }
  },
  {
-  "aa_index": 30.956349,
+  "aa_index": 31.0,
   "context_window": 1048576,
   "id": "meta/muse-glimmer-1.5",
   "modalities": [
@@ -4237,7 +4237,7 @@
   }
  },
  {
-  "aa_index": 6.061905,
+  "aa_index": 6.0,
   "context_window": 131072,
   "id": "meta/muse-glimmer-30b",
   "modalities": [
@@ -4380,7 +4380,7 @@
   }
  },
  {
-  "aa_index": 40.310268,
+  "aa_index": 40.0,
   "context_window": 1048576,
   "id": "meta/muse-wonder",
   "modalities": [
@@ -4537,7 +4537,7 @@
   }
  },
  {
-  "aa_index": 43.393769,
+  "aa_index": 43.0,
   "context_window": 1048576,
   "id": "minimax/minimax-m4",
   "modalities": [
@@ -4714,7 +4714,7 @@
   }
  },
  {
-  "aa_index": 36.736774,
+  "aa_index": 37.0,
   "context_window": 1048576,
   "id": "mistralai/mistral-5-flash",
   "modalities": [
@@ -4737,7 +4737,7 @@
   }
  },
  {
-  "aa_index": 33.523643,
+  "aa_index": 34.0,
   "context_window": 1048576,
   "id": "mistralai/mistral-5-nano",
   "modalities": [
@@ -4821,7 +4821,7 @@
   }
  },
  {
-  "aa_index": 24.403918,
+  "aa_index": 24.0,
   "context_window": 1048576,
   "id": "mistralai/mistral-large-4-0",
   "modalities": [
@@ -5245,7 +5245,7 @@
   }
  },
  {
-  "aa_index": 43.157536,
+  "aa_index": 43.0,
   "context_window": 1048576,
   "id": "moonshotai/kimi-k3.1-pro",
   "modalities": [
@@ -5317,7 +5317,7 @@
   }
  },
  {
-  "aa_index": 43.652503,
+  "aa_index": 44.0,
   "context_window": 1048576,
   "id": "moonshotai/kimi-k3.2-flash",
   "modalities": [
@@ -5606,7 +5606,7 @@
   }
  },
  {
-  "aa_index": 12.509647,
+  "aa_index": 13.0,
   "context_window": 1048576,
   "id": "nvidia/nemotron-3.5-super-vl",
   "modalities": [
@@ -7072,7 +7072,7 @@
   }
  },
  {
-  "aa_index": 24.386242,
+  "aa_index": 24.0,
   "context_window": 1050000,
   "id": "openai/gpt-6-luna",
   "modalities": [
@@ -7384,7 +7384,7 @@
   }
  },
  {
-  "aa_index": 47.057282,
+  "aa_index": 47.0,
   "context_window": 1050000,
   "id": "openai/gpt-6.1-terra",
   "modalities": [
@@ -7611,7 +7611,7 @@
   }
  },
  {
-  "aa_index": 53.80894,
+  "aa_index": 54.0,
   "context_window": 1050000,
   "id": "openai/gpt-6.2-sol",
   "modalities": [
@@ -7715,7 +7715,7 @@
   }
  },
  {
-  "aa_index": 61.458292,
+  "aa_index": 61.0,
   "context_window": 1050000,
   "id": "openai/gpt-6.3-astra",
   "modalities": [
@@ -9554,7 +9554,7 @@
   }
  },
  {
-  "aa_index": 23.968337,
+  "aa_index": 24.0,
   "context_window": 1048576,
   "id": "qwen/qwen4-35b-a3b",
   "modalities": [
@@ -9624,7 +9624,7 @@
   }
  },
  {
-  "aa_index": 39.439531,
+  "aa_index": 39.0,
   "context_window": 1000000,
   "id": "qwen/qwen4-max",
   "modalities": [
@@ -9690,7 +9690,7 @@
   }
  },
  {
-  "aa_index": 15.398776,
+  "aa_index": 15.0,
   "context_window": 1048576,
   "id": "reflection/beam-1.0-501b-a23b",
   "modalities": [
@@ -10088,7 +10088,7 @@
   }
  },
  {
-  "aa_index": 36.551116,
+  "aa_index": 37.0,
   "context_window": 1048576,
   "id": "stepfun/step-5",
   "modalities": [
@@ -10112,7 +10112,7 @@
   }
  },
  {
-  "aa_index": 37.52227,
+  "aa_index": 38.0,
   "context_window": 4194304,
   "id": "subquadratic/subq-savant-1.5",
   "modalities": [
@@ -10183,7 +10183,7 @@
   }
  },
  {
-  "aa_index": 32.216533,
+  "aa_index": 32.0,
   "context_window": 1048576,
   "id": "tencent/hy4",
   "modalities": [
@@ -10206,7 +10206,7 @@
   }
  },
  {
-  "aa_index": 22.250599,
+  "aa_index": 22.0,
   "context_window": 1048576,
   "id": "tencent/hy4-flash",
   "modalities": [
@@ -10382,7 +10382,7 @@
   }
  },
  {
-  "aa_index": 19.008011,
+  "aa_index": 19.0,
   "context_window": 1048576,
   "id": "thinkingmachines/inkling-2-mini",
   "modalities": [
@@ -10428,7 +10428,7 @@
   }
  },
  {
-  "aa_index": 27.882735,
+  "aa_index": 28.0,
   "context_window": 1048576,
   "id": "thinkingmachines/inkling-2-small",
   "modalities": [
@@ -10534,7 +10534,7 @@
   }
  },
  {
-  "aa_index": 22.756074,
+  "aa_index": 23.0,
   "context_window": 524288,
   "id": "upstage/solar-mini-4-5",
   "modalities": [
@@ -10793,7 +10793,7 @@
   }
  },
  {
-  "aa_index": 34.392555,
+  "aa_index": 34.0,
   "context_window": 500000,
   "id": "x-ai/grok-4.7",
   "modalities": [
@@ -10891,7 +10891,7 @@
   }
  },
  {
-  "aa_index": 27.476855,
+  "aa_index": 27.0,
   "context_window": 1048576,
   "id": "xiaomi/mimo-v2.6-pro",
   "modalities": [
@@ -11161,7 +11161,7 @@
   }
  },
  {
-  "aa_index": 25.89638,
+  "aa_index": 26.0,
   "context_window": 1048576,
   "id": "z-ai/glm-5.3-flash",
   "modalities": [
@@ -11396,7 +11396,7 @@
   }
  },
  {
-  "aa_index": 37.172982,
+  "aa_index": 37.0,
   "context_window": 1048576,
   "id": "z-ai/glm-5.4",
   "modalities": [
